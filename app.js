@@ -50,6 +50,7 @@ let selectedCategory = "All";
 let editingNoteId = null;
 let loadedNotes = [];
 let searchTimer = null;
+let notesChannel = null;
 
 // Send the logged-in user's JWT access_token so Postgres knows auth.uid()
 function getHeaders() {
@@ -118,6 +119,37 @@ function startEditingNote(note) {
   noteForm.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+// Open a live WebSocket subscription so changes sync across tabs
+function startRealtime() {
+  stopRealtime();
+
+  notesChannel = supabaseClient
+    .channel("notes-changes")
+    .on(
+      "postgres_changes",
+      {
+        event: "*", // Listen for INSERT, UPDATE, and DELETE
+        schema: "public",
+        table: "Notes",
+      },
+      function (payload) {
+        console.log("Realtime change:", payload.eventType, payload);
+        loadNotes();
+      },
+    )
+    .subscribe(function (status) {
+      console.log("Realtime status:", status);
+    });
+}
+
+// Close the Realtime subscription when signing out
+function stopRealtime() {
+  if (notesChannel) {
+    supabaseClient.removeChannel(notesChannel);
+    notesChannel = null;
+  }
+}
+
 // Show either the Login screen or the Notes workspace
 function updateAuthUI(session) {
   const previousUserId = currentSession ? currentSession.user.id : null;
@@ -133,8 +165,10 @@ function updateAuthUI(session) {
     if (previousUserId !== nextUserId) {
       currentPage = 0;
       loadNotes();
+      startRealtime();
     }
   } else {
+    stopRealtime();
     authPanel.hidden = false;
     workspace.hidden = true;
     userBar.hidden = true;
