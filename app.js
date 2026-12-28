@@ -51,10 +51,15 @@ const cancelEditButton = document.querySelector("#cancel-edit");
 
 const searchInput = document.querySelector("#note-search");
 const clearSearchButton = document.querySelector("#clear-search");
+const sortSelect = document.querySelector("#sort-select");
+const exportJsonButton = document.querySelector("#export-json");
+const exportCsvButton = document.querySelector("#export-csv");
 const filterButtons = document.querySelectorAll(".filter-pill");
 const notesCountBadge = document.querySelector("#notes-count");
 const notesList = document.querySelector("#notes-list");
 const statusMessage = document.querySelector("#status");
+const themeToggleButton = document.querySelector("#theme-toggle");
+const toastContainer = document.querySelector("#toast-container");
 
 const paginationControls = document.querySelector("#pagination-controls");
 const previousButton = document.querySelector("#previous-page");
@@ -68,12 +73,127 @@ let currentSession = null;
 let activeUserId = null;
 let currentPage = 0;
 let selectedCategory = "All"; // "All", "Personal", "Work", "Ideas", or "Trash"
+let selectedSort = "newest"; // "newest", "oldest", "updated", or "title"
 let editingNoteId = null;
 let editingImagePath = null;
 let removeExistingImage = false;
 let loadedNotes = [];
 let searchTimer = null;
 let notesChannel = null;
+let hasLoadedOnce = false;
+
+// --- Dark Mode ---
+const sunIcon =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+const moonIcon =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>';
+
+function updateThemeButton() {
+  const isDark = document.documentElement.dataset.theme === "dark";
+  themeToggleButton.innerHTML = isDark ? sunIcon : moonIcon;
+  themeToggleButton.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
+  themeToggleButton.title = isDark ? "Switch to light mode" : "Switch to dark mode";
+}
+
+themeToggleButton.addEventListener("click", function () {
+  const nextTheme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = nextTheme;
+  localStorage.setItem("notes-theme", nextTheme);
+  updateThemeButton();
+});
+
+updateThemeButton();
+
+// --- Toast Notifications ---
+function showToast(message, type = "info") {
+  const toast = document.createElement("div");
+  toast.className = `toast is-${type}`;
+  toast.textContent = message;
+  toastContainer.append(toast);
+
+  setTimeout(function () {
+    toast.classList.add("is-leaving");
+    setTimeout(function () {
+      toast.remove();
+    }, 200);
+  }, 3000);
+}
+
+// --- Loading Skeletons ---
+function showLoadingSkeletons(count = 6) {
+  notesList.innerHTML = "";
+  for (let i = 0; i < count; i += 1) {
+    const skeleton = document.createElement("li");
+    skeleton.className = "skeleton-item";
+    skeleton.setAttribute("aria-hidden", "true");
+    notesList.append(skeleton);
+  }
+}
+
+// --- Export Notes (JSON / CSV) ---
+function triggerDownload(content, filename, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function escapeCsvCell(value) {
+  const text = String(value ?? "");
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+async function fetchAllActiveNotes() {
+  const { data, error } = await supabaseClient
+    .from(NOTES_TABLE)
+    .select("id,Title,Content,category,pinned,created_at,updated_at")
+    .is("deleted_at", null)
+    .order("pinned", { ascending: false })
+    .order("id", { ascending: false });
+
+  if (error) throw error;
+  return data || [];
+}
+
+exportJsonButton.addEventListener("click", async function () {
+  if (!currentSession) return;
+  exportJsonButton.disabled = true;
+  try {
+    const notes = await fetchAllActiveNotes();
+    triggerDownload(
+      JSON.stringify(notes, null, 2),
+      "my-notes-backup.json",
+      "application/json",
+    );
+    showToast(`Exported ${notes.length} note(s) as JSON.`, "success");
+  } catch (error) {
+    showToast(error.message, "error");
+  } finally {
+    exportJsonButton.disabled = false;
+  }
+});
+
+exportCsvButton.addEventListener("click", async function () {
+  if (!currentSession) return;
+  exportCsvButton.disabled = true;
+  try {
+    const notes = await fetchAllActiveNotes();
+    const header = ["id", "Title", "Content", "category", "pinned", "created_at", "updated_at"];
+    const rows = notes.map((note) =>
+      header.map((col) => escapeCsvCell(note[col])).join(","),
+    );
+    const csv = [header.join(","), ...rows].join("\n");
+    triggerDownload(csv, "my-notes-backup.csv", "text/csv;charset=utf-8");
+    showToast(`Exported ${notes.length} note(s) as CSV.`, "success");
+  } catch (error) {
+    showToast(error.message, "error");
+  } finally {
+    exportCsvButton.disabled = false;
+  }
+});
 
 // Format ISO dates from Supabase into a short label like "Dec 25"
 function formatDate(isoString) {
@@ -299,6 +419,7 @@ function updateAuthUI(session) {
     }
   } else {
     activeUserId = null;
+    hasLoadedOnce = false;
     stopRealtime();
     authPanel.hidden = false;
     workspace.hidden = true;
@@ -433,8 +554,10 @@ userEmailLabel.addEventListener("click", async function () {
     currentSession.user = data.user;
     userEmailLabel.textContent = getUserLabel(data.user);
     statusMessage.textContent = "Display name updated.";
+    showToast("Display name updated.", "success");
   } catch (error) {
     statusMessage.textContent = error.message;
+    showToast(error.message, "error");
   }
 });
 
@@ -471,6 +594,10 @@ async function loadNotes() {
   clearSearchButton.hidden = searchInput.value.length === 0;
   statusMessage.textContent = search ? "Searching..." : "Loading notes...";
 
+  if (!hasLoadedOnce) {
+    showLoadingSkeletons(6);
+  }
+
   let query = supabaseClient
     .from(NOTES_TABLE)
     .select("*", { count: "exact" })
@@ -483,8 +610,19 @@ async function loadNotes() {
   } else {
     query = query
       .is("deleted_at", null)
-      .order("pinned", { ascending: false })
-      .order("id", { ascending: false });
+      .order("pinned", { ascending: false });
+
+    if (selectedSort === "oldest") {
+      query = query.order("id", { ascending: true });
+    } else if (selectedSort === "updated") {
+      query = query
+        .order("updated_at", { ascending: false, nullsFirst: false })
+        .order("id", { ascending: false });
+    } else if (selectedSort === "title") {
+      query = query.order("Title", { ascending: true });
+    } else {
+      query = query.order("id", { ascending: false });
+    }
 
     if (selectedCategory !== "All") {
       query = query.eq("category", selectedCategory);
@@ -510,6 +648,7 @@ async function loadNotes() {
 
     const imageUrls = await getSignedImageUrls(notes);
 
+    hasLoadedOnce = true;
     loadedNotes = notes;
     notesCountBadge.textContent = isTrashView
       ? `${totalCount} in trash`
@@ -517,7 +656,9 @@ async function loadNotes() {
     showNotes(notes, totalCount, search, imageUrls, isTrashView);
     updatePagination(totalPages);
   } catch (error) {
+    hasLoadedOnce = true;
     statusMessage.textContent = error.message;
+    showToast(error.message, "error");
   }
 }
 
@@ -742,6 +883,7 @@ noteForm.addEventListener("submit", async function (event) {
       resetFormMode();
       await loadNotes();
       statusMessage.textContent = "Note updated.";
+      showToast("Note updated.", "success");
     } else {
       const { error } = await supabaseClient.from(NOTES_TABLE).insert({
         Title: title,
@@ -767,6 +909,7 @@ noteForm.addEventListener("submit", async function (event) {
 
       await loadNotes();
       statusMessage.textContent = "Note added.";
+      showToast("Note added.", "success");
     }
   } catch (error) {
     // If database write failed after uploading a new file, clean up the orphan image
@@ -774,6 +917,7 @@ noteForm.addEventListener("submit", async function (event) {
       await deleteStorageImage(uploadedPath);
     }
     statusMessage.textContent = error.message;
+    showToast(error.message, "error");
   } finally {
     submitButton.disabled = false;
   }
@@ -818,8 +962,10 @@ notesList.addEventListener("click", async function (event) {
 
       await loadNotes();
       statusMessage.textContent = currentlyPinned ? "Note unpinned." : "Note pinned.";
+      showToast(currentlyPinned ? "Note unpinned." : "Note pinned.", "success");
     } catch (error) {
       statusMessage.textContent = error.message;
+      showToast(error.message, "error");
       button.disabled = false;
     }
     return;
@@ -846,8 +992,10 @@ notesList.addEventListener("click", async function (event) {
 
       await loadNotes();
       statusMessage.textContent = "Moved to trash.";
+      showToast("Moved to trash.", "info");
     } catch (error) {
       statusMessage.textContent = error.message;
+      showToast(error.message, "error");
       button.disabled = false;
     }
     return;
@@ -872,17 +1020,72 @@ notesList.addEventListener("click", async function (event) {
 
       await loadNotes();
       statusMessage.textContent = "Note restored.";
+      showToast("Note restored.", "success");
     } catch (error) {
       statusMessage.textContent = error.message;
+      showToast(error.message, "error");
       button.disabled = false;
     }
     return;
   }
 
-  // Delete forever (permanent delete + remove image from Storage)
+  // Step 1 of inline Delete forever confirmation (replaces browser confirm())
   if (button.classList.contains("delete-forever-button")) {
-    if (!confirm("Permanently delete this note? This cannot be undone.")) return;
+    const actionsRow = button.closest(".note-actions");
+    if (!actionsRow) return;
 
+    actionsRow.innerHTML = "";
+    const confirmWrap = document.createElement("div");
+    confirmWrap.className = "inline-confirm";
+
+    const label = document.createElement("span");
+    label.textContent = "Delete forever?";
+
+    const btnGroup = document.createElement("div");
+    btnGroup.className = "inline-confirm-actions";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.className = "card-button cancel-delete-button";
+    cancelBtn.type = "button";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.dataset.noteId = noteId;
+
+    const yesBtn = document.createElement("button");
+    yesBtn.className = "delete-button confirm-delete-button";
+    yesBtn.type = "button";
+    yesBtn.textContent = "Yes";
+    yesBtn.dataset.noteId = noteId;
+
+    btnGroup.append(cancelBtn, yesBtn);
+    confirmWrap.append(label, btnGroup);
+    actionsRow.append(confirmWrap);
+    return;
+  }
+
+  // Cancel inline delete confirmation
+  if (button.classList.contains("cancel-delete-button")) {
+    const actionsRow = button.closest(".note-actions");
+    if (!actionsRow) return;
+
+    actionsRow.innerHTML = "";
+    const restoreBtn = document.createElement("button");
+    restoreBtn.className = "card-button restore-button";
+    restoreBtn.type = "button";
+    restoreBtn.textContent = "Restore";
+    restoreBtn.dataset.noteId = noteId;
+
+    const deleteForeverBtn = document.createElement("button");
+    deleteForeverBtn.className = "delete-button delete-forever-button";
+    deleteForeverBtn.type = "button";
+    deleteForeverBtn.textContent = "Delete forever";
+    deleteForeverBtn.dataset.noteId = noteId;
+
+    actionsRow.append(restoreBtn, deleteForeverBtn);
+    return;
+  }
+
+  // Confirm permanent delete + remove image from Storage
+  if (button.classList.contains("confirm-delete-button")) {
     button.disabled = true;
     statusMessage.textContent = "Deleting permanently...";
 
@@ -904,8 +1107,10 @@ notesList.addEventListener("click", async function (event) {
 
       await loadNotes();
       statusMessage.textContent = "Note permanently deleted.";
+      showToast("Note permanently deleted.", "info");
     } catch (error) {
       statusMessage.textContent = error.message;
+      showToast(error.message, "error");
       button.disabled = false;
     }
   }
@@ -953,4 +1158,50 @@ previousButton.addEventListener("click", function () {
 nextButton.addEventListener("click", function () {
   currentPage += 1;
   loadNotes();
+});
+
+// 9. Sort dropdown
+sortSelect.addEventListener("change", function () {
+  selectedSort = sortSelect.value;
+  currentPage = 0;
+  loadNotes();
+});
+
+// 10. Keyboard shortcuts ("/" or Ctrl+K to search, Escape to clear/cancel)
+document.addEventListener("keydown", function (event) {
+  if (!currentSession || workspace.hidden) return;
+
+  const target = event.target;
+  const isTypingField =
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement;
+
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    searchInput.focus();
+    searchInput.select();
+    return;
+  }
+
+  if (event.key === "/" && !isTypingField) {
+    event.preventDefault();
+    searchInput.focus();
+    return;
+  }
+
+  if (event.key === "Escape") {
+    if (document.activeElement === searchInput && searchInput.value.length > 0) {
+      searchInput.value = "";
+      clearSearchButton.hidden = true;
+      currentPage = 0;
+      clearTimeout(searchTimer);
+      loadNotes();
+    } else if (editingNoteId !== null) {
+      resetFormMode();
+      showToast("Edit cancelled.", "info");
+    } else if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }
 });

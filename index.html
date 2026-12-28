@@ -63,6 +63,252 @@
         font-weight: 400;
       }
 
+      :root[data-theme="dark"] {
+        --bg: #111613;
+        --bg-glow: #1a261f;
+        --surface: #18201b;
+        --surface-soft: #1d2620;
+        --surface-input: #141b17;
+        --border: #28332c;
+        --border-subtle: #242e27;
+        --border-card: #2b372f;
+        --border-input: #313f36;
+        --text: #e8eee9;
+        --text-label: #cad6cd;
+        --text-card-title: #e0eae2;
+        --text-muted: #9eb0a2;
+        --text-muted-soft: #a4b5a8;
+        --text-subtle: #8fa193;
+        --text-desc: #92a496;
+        --text-placeholder: #627366;
+        --accent: #4e9a76;
+        --accent-hover: #5cb088;
+        --accent-soft: #7ab396;
+        --accent-focus: #5ba682;
+        --accent-ring: #3d7d5e;
+        --accent-pill-bg: #202e26;
+        --accent-pill-text: #8cc4a6;
+        --accent-button-text: #c2dfd0;
+        --accent-button-border: #40614f;
+        --accent-button-hover: #213027;
+        --danger: #e28d7f;
+        --danger-hover: #f0a89b;
+        --danger-border: #553530;
+        --danger-border-hover: #70453d;
+        --danger-bg-hover: #2d1c19;
+        --danger-ring: #7c4239;
+        --cat-personal: #6eb387;
+        --cat-work: #6c9ed1;
+        --cat-ideas: #e0a54e;
+        --pin-accent: #e4ad54;
+        --pin-bg: #2b2317;
+        color-scheme: dark;
+      }
+
+      .header-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .theme-toggle {
+        display: inline-grid;
+        width: 40px;
+        height: 40px;
+        place-items: center;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text-muted);
+        cursor: pointer;
+        box-shadow: 0 2px 8px rgb(0 0 0 / 5%);
+        transition:
+          background 150ms ease,
+          border-color 150ms ease,
+          color 150ms ease,
+          transform 150ms ease;
+
+        &:hover {
+          border-color: var(--accent-button-border);
+          background: var(--accent-button-hover);
+          color: var(--accent);
+          transform: translateY(-1px);
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--accent-ring);
+          outline-offset: 2px;
+        }
+
+        & svg {
+          width: 18px;
+          height: 18px;
+        }
+      }
+
+      .notes-header-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+
+      .export-button {
+        min-height: 28px;
+        padding-inline: 10px;
+        border: 1px solid var(--border-input);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text-muted);
+        cursor: pointer;
+        font-size: 11px;
+        font-weight: 600;
+        transition:
+          background 150ms ease,
+          border-color 150ms ease,
+          color 150ms ease;
+
+        &:hover:not(:disabled) {
+          border-color: var(--accent-button-border);
+          background: var(--accent-button-hover);
+          color: var(--text);
+        }
+
+        &:disabled {
+          cursor: wait;
+          opacity: 0.6;
+        }
+      }
+
+      .search-sort-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 152px;
+        align-items: end;
+        gap: 10px;
+      }
+
+      .sort-control {
+        display: grid;
+        gap: 8px;
+        margin-block-start: 0;
+        color: var(--text-label);
+        font-size: 12px;
+        font-weight: 650;
+      }
+
+      #sort-select {
+        min-height: 42px;
+        padding-inline: 11px;
+        font-size: 12.5px;
+      }
+
+      .search-hint {
+        color: var(--text-placeholder);
+        font-size: 11px;
+        font-weight: 500;
+      }
+
+      .skeleton-item {
+        height: 48px;
+        border: 1px solid var(--border-card);
+        border-radius: 24px;
+        background: linear-gradient(
+          90deg,
+          var(--surface-soft) 25%,
+          var(--accent-pill-bg) 50%,
+          var(--surface-soft) 75%
+        );
+        background-size: 200% 100%;
+        animation: skeleton-shimmer 1.3s ease-in-out infinite;
+      }
+
+      @keyframes skeleton-shimmer {
+        from {
+          background-position: 200% 0;
+        }
+        to {
+          background-position: -200% 0;
+        }
+      }
+
+      .inline-confirm {
+        display: flex;
+        flex: 1 1 auto;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--danger);
+      }
+
+      .inline-confirm-actions {
+        display: flex;
+        gap: 6px;
+      }
+
+      .toast-container {
+        position: fixed;
+        inset-inline-end: 20px;
+        inset-block-end: 20px;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-width: min(320px, calc(100vw - 40px));
+        pointer-events: none;
+      }
+
+      .toast {
+        padding: 11px 16px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 550;
+        box-shadow: 0 12px 30px rgb(0 0 0 / 16%);
+        pointer-events: auto;
+        animation: toast-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+
+        &.is-error {
+          border-color: var(--danger-border-hover);
+          background: var(--danger-bg-hover);
+          color: var(--danger-hover);
+        }
+
+        &.is-success {
+          border-color: var(--accent-button-border);
+        }
+
+        &.is-leaving {
+          opacity: 0;
+          transform: translateY(8px);
+          transition:
+            opacity 180ms ease,
+            transform 180ms ease;
+        }
+      }
+
+      @keyframes toast-in {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @media (width <= 540px) {
+        .search-sort-row {
+          grid-template-columns: 1fr;
+        }
+      }
+
       * {
         box-sizing: border-box;
       }
@@ -1263,6 +1509,14 @@
         }
       }
     </style>
+    <script>
+      (function () {
+        const saved = localStorage.getItem("notes-theme");
+        const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        const theme = saved === "dark" || saved === "light" ? saved : prefersDark ? "dark" : "light";
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
   </head>
   <body>
     <main class="app-shell">
@@ -1296,16 +1550,26 @@
           </p>
         </div>
 
-        <div id="user-bar" class="user-bar" hidden>
+        <div class="header-actions">
           <button
-            id="user-email"
-            class="user-email"
+            id="theme-toggle"
+            class="theme-toggle"
             type="button"
-            title="Click to update your display name"
+            aria-label="Toggle dark mode"
+            title="Toggle dark mode"
           ></button>
-          <button id="logout-button" class="logout-button" type="button">
-            Sign out
-          </button>
+
+          <div id="user-bar" class="user-bar" hidden>
+            <button
+              id="user-email"
+              class="user-email"
+              type="button"
+              title="Click to update your display name"
+            ></button>
+            <button id="logout-button" class="logout-button" type="button">
+              Sign out
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1512,30 +1776,50 @@
                 The thoughts you’ve saved, all in one place.
               </p>
             </div>
-            <span id="notes-count" class="notes-label">Personal library</span>
+            <div class="notes-header-actions">
+              <button id="export-json" class="export-button" type="button" title="Export active notes as JSON">
+                Export JSON
+              </button>
+              <button id="export-csv" class="export-button" type="button" title="Export active notes as CSV">
+                Export CSV
+              </button>
+              <span id="notes-count" class="notes-label">Personal library</span>
+            </div>
           </div>
           <div class="notes-toolbar">
-            <label class="search-control" for="note-search">
-              Search notes
-              <span class="search-field">
-                <input
-                  id="note-search"
-                  type="search"
-                  maxlength="200"
-                  placeholder="Search title or content..."
-                  autocomplete="off"
-                />
-                <button
-                  id="clear-search"
-                  class="clear-search"
-                  type="button"
-                  aria-label="Clear search"
-                  hidden
-                >
-                  &times;
-                </button>
-              </span>
-            </label>
+            <div class="search-sort-row">
+              <label class="search-control" for="note-search">
+                <span>Search notes <span class="search-hint">(press / or Ctrl+K)</span></span>
+                <span class="search-field">
+                  <input
+                    id="note-search"
+                    type="search"
+                    maxlength="200"
+                    placeholder="Search title or content..."
+                    autocomplete="off"
+                  />
+                  <button
+                    id="clear-search"
+                    class="clear-search"
+                    type="button"
+                    aria-label="Clear search"
+                    hidden
+                  >
+                    &times;
+                  </button>
+                </span>
+              </label>
+
+              <label class="sort-control" for="sort-select">
+                Sort by
+                <select id="sort-select">
+                  <option value="newest">Newest</option>
+                  <option value="oldest">Oldest</option>
+                  <option value="updated">Recently edited</option>
+                  <option value="title">Title A–Z</option>
+                </select>
+              </label>
+            </div>
             <div class="filter-pills" role="group" aria-label="Filter by category">
               <button class="filter-pill" type="button" data-category="All" aria-pressed="true">
                 All
@@ -1607,6 +1891,7 @@
         </section>
       </div>
     </main>
+    <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
     <script src="./app.js" defer></script>
   </body>
