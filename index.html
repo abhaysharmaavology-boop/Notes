@@ -909,6 +909,81 @@
         font-size: 11px;
       }
 
+      .note-image-link {
+        display: block;
+        margin-block-start: 10px;
+        overflow: hidden;
+        border: 1px solid var(--border-card);
+        border-radius: 12px;
+      }
+
+      .note-image {
+        display: block;
+        width: 100%;
+        max-height: 180px;
+        object-fit: cover;
+        background: var(--accent-pill-bg);
+      }
+
+      .file-input {
+        min-height: 0;
+        padding: 9px 10px;
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+
+      .existing-image-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 10px;
+        border: 1px solid var(--border-card);
+        border-radius: 10px;
+        background: var(--surface-soft);
+        font-size: 12px;
+        color: var(--text-muted);
+
+        &[hidden] {
+          display: none;
+        }
+      }
+
+      .existing-image-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .filter-pill-trash {
+        margin-inline-start: auto;
+        border-style: dashed;
+
+        &[aria-pressed="true"] {
+          border-style: solid;
+          border-color: var(--danger);
+          background: var(--danger);
+          color: var(--surface);
+        }
+      }
+
+      .note-card.is-trashed {
+        border-style: dashed;
+        background: var(--surface);
+
+        & h3::before {
+          background: var(--danger);
+        }
+      }
+
+      .note-trash-badge {
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--danger-bg-hover);
+        color: var(--danger);
+        font-weight: 600;
+      }
+
       .note-category-badge {
         display: inline-flex;
         align-items: center;
@@ -1399,6 +1474,21 @@
               required
             ></textarea>
 
+            <label for="note-image">Image attachment (optional, max 5 MB)</label>
+            <input
+              id="note-image"
+              class="file-input"
+              name="image"
+              type="file"
+              accept="image/*"
+            />
+            <div id="existing-image-row" class="existing-image-row" hidden>
+              <span id="existing-image-name" class="existing-image-name"></span>
+              <button id="remove-image-button" class="card-button" type="button">
+                Remove
+              </button>
+            </div>
+
             <div class="form-actions">
               <button class="submit-button" type="submit">
                 <span class="button-plus" aria-hidden="true">+</span>
@@ -1479,6 +1569,14 @@
               >
                 <span class="filter-dot" aria-hidden="true"></span>
                 Ideas
+              </button>
+              <button
+                class="filter-pill filter-pill-trash"
+                type="button"
+                data-category="Trash"
+                aria-pressed="false"
+              >
+                Trash
               </button>
             </div>
           </div>

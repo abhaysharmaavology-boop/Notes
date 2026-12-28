@@ -1,6 +1,8 @@
 const SUPABASE_URL = "https://okwnukxbkgrryrgqbwdg.supabase.co";
 const SUPABASE_KEY = "sb_publishable_t-ZfdeapZ9wBwHIElEawFw_s9pNcNi-";
-const NOTES_URL = `${SUPABASE_URL}/rest/v1/Notes`;
+const NOTES_TABLE = "Notes";
+const STORAGE_BUCKET = "note-images";
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 // Official Supabase JS client (loaded from CDN in index.html)
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -40,6 +42,10 @@ const composerHeading = document.querySelector("#composer-heading");
 const titleInput = document.querySelector("#note-title");
 const categoryInput = document.querySelector("#note-category");
 const contentInput = document.querySelector("#note-content");
+const imageInput = document.querySelector("#note-image");
+const existingImageRow = document.querySelector("#existing-image-row");
+const existingImageName = document.querySelector("#existing-image-name");
+const removeImageButton = document.querySelector("#remove-image-button");
 const submitButton = noteForm.querySelector('button[type="submit"]');
 const cancelEditButton = document.querySelector("#cancel-edit");
 
@@ -61,20 +67,13 @@ let isRecoveringPassword = false;
 let currentSession = null;
 let activeUserId = null;
 let currentPage = 0;
-let selectedCategory = "All";
+let selectedCategory = "All"; // "All", "Personal", "Work", "Ideas", or "Trash"
 let editingNoteId = null;
+let editingImagePath = null;
+let removeExistingImage = false;
 let loadedNotes = [];
 let searchTimer = null;
 let notesChannel = null;
-
-// Send the logged-in user's JWT access_token so Postgres knows auth.uid()
-function getHeaders() {
-  return {
-    apikey: SUPABASE_KEY,
-    Authorization: `Bearer ${currentSession ? currentSession.access_token : SUPABASE_KEY}`,
-    "Content-Type": "application/json",
-  };
-}
 
 // Format ISO dates from Supabase into a short label like "Dec 25"
 function formatDate(isoString) {
@@ -84,16 +83,6 @@ function formatDate(isoString) {
     month: "short",
     day: "numeric",
   });
-}
-
-// Show the real Supabase error message if one is returned
-async function getErrorMessage(response, fallback) {
-  try {
-    const data = await response.json();
-    return data.message || data.error || fallback;
-  } catch {
-    return fallback;
-  }
 }
 
 // Show either the user's saved display name or their email
@@ -158,7 +147,11 @@ function setAuthMode(mode) {
 // Switch the left form back from Edit mode to Create mode
 function resetFormMode() {
   editingNoteId = null;
+  editingImagePath = null;
+  removeExistingImage = false;
   noteForm.reset();
+  existingImageRow.hidden = true;
+  existingImageName.textContent = "";
   composerHeading.textContent = "Create a note";
   submitButton.innerHTML = '<span class="button-plus" aria-hidden="true">+</span> Add note';
   cancelEditButton.hidden = true;
@@ -167,14 +160,83 @@ function resetFormMode() {
 // Load a note into the left form for editing
 function startEditingNote(note) {
   editingNoteId = note.id;
+  editingImagePath = note.image_path || null;
+  removeExistingImage = false;
   titleInput.value = note.Title;
   contentInput.value = note.Content;
   categoryInput.value = note.category || "Personal";
+  imageInput.value = "";
+
+  if (editingImagePath) {
+    const fileName = editingImagePath.split("/").pop();
+    existingImageName.textContent = `Current: ${fileName}`;
+    existingImageRow.hidden = false;
+  } else {
+    existingImageRow.hidden = true;
+  }
+
   composerHeading.textContent = "Edit note";
   submitButton.textContent = "Save changes";
   cancelEditButton.hidden = false;
   titleInput.focus();
   noteForm.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// Upload an image file to Supabase Storage inside the user's own folder
+async function uploadNoteImage(file) {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Please select an image file.");
+  }
+
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw new Error("Image must be 5 MB or smaller.");
+  }
+
+  const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const filePath = `${currentSession.user.id}/${Date.now()}-${cleanName}`;
+
+  const { error } = await supabaseClient.storage
+    .from(STORAGE_BUCKET)
+    .upload(filePath, file, { contentType: file.type });
+
+  if (error) throw error;
+  return filePath;
+}
+
+// Fetch temporary signed URLs for all image attachments on the current page
+async function getSignedImageUrls(notes) {
+  const paths = notes.map((note) => note.image_path).filter(Boolean);
+  const urlMap = {};
+
+  if (paths.length === 0) {
+    return urlMap;
+  }
+
+  const { data, error } = await supabaseClient.storage
+    .from(STORAGE_BUCKET)
+    .createSignedUrls(paths, 3600); // Valid for 1 hour
+
+  if (error || !Array.isArray(data)) {
+    console.warn("Could not load image URLs:", error);
+    return urlMap;
+  }
+
+  for (const entry of data) {
+    if (entry.path && entry.signedUrl) {
+      urlMap[entry.path] = entry.signedUrl;
+    }
+  }
+
+  return urlMap;
+}
+
+// Delete a file from Supabase Storage (best effort)
+async function deleteStorageImage(path) {
+  if (!path) return;
+  const { error } = await supabaseClient.storage.from(STORAGE_BUCKET).remove([path]);
+  if (error) {
+    console.warn("Could not remove image from storage:", error);
+  }
 }
 
 // Open a live WebSocket subscription so changes sync across tabs
@@ -186,9 +248,9 @@ function startRealtime() {
     .on(
       "postgres_changes",
       {
-        event: "*", // Listen for INSERT, UPDATE, and DELETE
+        event: "*",
         schema: "public",
-        table: "Notes",
+        table: NOTES_TABLE,
       },
       function (payload) {
         console.log("Realtime change:", payload.eventType, payload);
@@ -390,43 +452,54 @@ logoutButton.addEventListener("click", async function () {
   }
 });
 
-// 1. Read notes from Supabase (GET)
+removeImageButton.addEventListener("click", function () {
+  removeExistingImage = true;
+  imageInput.value = "";
+  existingImageRow.hidden = true;
+  statusMessage.textContent = "Image will be removed when you save changes.";
+});
+
+// 1. Read notes using supabaseClient.from("Notes")
 async function loadNotes() {
   if (!currentSession) return;
 
+  const isTrashView = selectedCategory === "Trash";
   const search = searchInput.value.trim();
-  const offset = currentPage * NOTES_PER_PAGE;
+  const from = currentPage * NOTES_PER_PAGE;
+  const to = from + NOTES_PER_PAGE - 1;
 
   clearSearchButton.hidden = searchInput.value.length === 0;
   statusMessage.textContent = search ? "Searching..." : "Loading notes...";
 
-  let url = `${NOTES_URL}?select=*&order=pinned.desc,id.desc&limit=${NOTES_PER_PAGE}&offset=${offset}`;
+  let query = supabaseClient
+    .from(NOTES_TABLE)
+    .select("*", { count: "exact" })
+    .range(from, to);
 
-  if (selectedCategory !== "All") {
-    url += `&category=eq.${encodeURIComponent(selectedCategory)}`;
+  if (isTrashView) {
+    query = query
+      .not("deleted_at", "is", null)
+      .order("deleted_at", { ascending: false });
+  } else {
+    query = query
+      .is("deleted_at", null)
+      .order("pinned", { ascending: false })
+      .order("id", { ascending: false });
+
+    if (selectedCategory !== "All") {
+      query = query.eq("category", selectedCategory);
+    }
   }
 
   if (search) {
-    const filter = `(Title.ilike.%${search}%,Content.ilike.%${search}%)`;
-    url += `&or=${encodeURIComponent(filter)}`;
+    query = query.or(`Title.ilike.%${search}%,Content.ilike.%${search}%`);
   }
 
   try {
-    const response = await fetch(url, {
-      method: "GET",
-      headers: {
-        ...getHeaders(),
-        Prefer: "count=exact",
-      },
-    });
+    const { data: notes, count, error } = await query;
+    if (error) throw error;
 
-    if (!response.ok) {
-      throw new Error(await getErrorMessage(response, "Could not load notes."));
-    }
-
-    const notes = await response.json();
-    const contentRange = response.headers.get("Content-Range"); // e.g. "0-9/200"
-    const totalCount = Number(contentRange.split("/")[1]);
+    const totalCount = count ?? 0;
     const totalPages = Math.ceil(totalCount / NOTES_PER_PAGE);
 
     if (totalPages > 0 && currentPage >= totalPages) {
@@ -435,9 +508,13 @@ async function loadNotes() {
       return;
     }
 
+    const imageUrls = await getSignedImageUrls(notes);
+
     loadedNotes = notes;
-    notesCountBadge.textContent = `${totalCount} ${totalCount === 1 ? "note" : "notes"}`;
-    showNotes(notes, totalCount, search);
+    notesCountBadge.textContent = isTrashView
+      ? `${totalCount} in trash`
+      : `${totalCount} ${totalCount === 1 ? "note" : "notes"}`;
+    showNotes(notes, totalCount, search, imageUrls, isTrashView);
     updatePagination(totalPages);
   } catch (error) {
     statusMessage.textContent = error.message;
@@ -445,12 +522,14 @@ async function loadNotes() {
 }
 
 // 2. Display notes on the page
-function showNotes(notes, totalCount, search) {
+function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
   notesList.innerHTML = "";
 
   if (notes.length === 0) {
     if (search) {
       statusMessage.textContent = `No notes found for "${search}".`;
+    } else if (isTrashView) {
+      statusMessage.textContent = "Trash is empty.";
     } else if (selectedCategory !== "All") {
       statusMessage.textContent = `No notes in ${selectedCategory} yet.`;
     } else {
@@ -470,7 +549,9 @@ function showNotes(notes, totalCount, search) {
     card.dataset.category = category;
     card.tabIndex = 0;
 
-    if (isPinned) {
+    if (isTrashView) {
+      card.classList.add("is-trashed");
+    } else if (isPinned) {
       card.classList.add("is-pinned");
     }
 
@@ -485,6 +566,25 @@ function showNotes(notes, totalCount, search) {
 
     const content = document.createElement("p");
     content.textContent = note.Content;
+    detailsInner.append(content);
+
+    // Optional image attachment
+    if (note.image_path && imageUrls[note.image_path]) {
+      const imageLink = document.createElement("a");
+      imageLink.className = "note-image-link";
+      imageLink.href = imageUrls[note.image_path];
+      imageLink.target = "_blank";
+      imageLink.rel = "noopener noreferrer";
+
+      const image = document.createElement("img");
+      image.className = "note-image";
+      image.src = imageUrls[note.image_path];
+      image.alt = `Attachment for ${note.Title}`;
+      image.loading = "lazy";
+
+      imageLink.append(image);
+      detailsInner.append(imageLink);
+    }
 
     const meta = document.createElement("div");
     meta.className = "note-meta";
@@ -494,50 +594,74 @@ function showNotes(notes, totalCount, search) {
     categoryBadge.textContent = category;
     meta.append(categoryBadge);
 
-    if (isPinned) {
-      const pinBadge = document.createElement("span");
-      pinBadge.className = "note-pin-badge";
-      pinBadge.textContent = "Pinned";
-      meta.append(pinBadge);
-    }
+    if (isTrashView) {
+      const trashBadge = document.createElement("span");
+      trashBadge.className = "note-trash-badge";
+      trashBadge.textContent = `Deleted ${formatDate(note.deleted_at)}`;
+      meta.append(trashBadge);
+    } else {
+      if (isPinned) {
+        const pinBadge = document.createElement("span");
+        pinBadge.className = "note-pin-badge";
+        pinBadge.textContent = "Pinned";
+        meta.append(pinBadge);
+      }
 
-    if (note.created_at) {
-      const dateText = document.createElement("span");
-      dateText.textContent = note.updated_at
-        ? `Edited ${formatDate(note.updated_at)}`
-        : formatDate(note.created_at);
-      meta.append(dateText);
+      if (note.created_at) {
+        const dateText = document.createElement("span");
+        dateText.textContent = note.updated_at
+          ? `Edited ${formatDate(note.updated_at)}`
+          : formatDate(note.created_at);
+        meta.append(dateText);
+      }
     }
 
     const actions = document.createElement("div");
     actions.className = "note-actions";
 
-    const pinButton = document.createElement("button");
-    pinButton.className = "card-button pin-button";
-    pinButton.type = "button";
-    pinButton.textContent = isPinned ? "Unpin" : "Pin";
-    pinButton.dataset.noteId = note.id;
-    pinButton.dataset.pinned = String(isPinned);
-    pinButton.setAttribute("aria-pressed", String(isPinned));
+    if (isTrashView) {
+      const restoreButton = document.createElement("button");
+      restoreButton.className = "card-button restore-button";
+      restoreButton.type = "button";
+      restoreButton.textContent = "Restore";
+      restoreButton.dataset.noteId = note.id;
 
-    const rightActions = document.createElement("div");
-    rightActions.className = "note-actions-right";
+      const deleteForeverButton = document.createElement("button");
+      deleteForeverButton.className = "delete-button delete-forever-button";
+      deleteForeverButton.type = "button";
+      deleteForeverButton.textContent = "Delete forever";
+      deleteForeverButton.dataset.noteId = note.id;
 
-    const editButton = document.createElement("button");
-    editButton.className = "card-button edit-button";
-    editButton.type = "button";
-    editButton.textContent = "Edit";
-    editButton.dataset.noteId = note.id;
+      actions.append(restoreButton, deleteForeverButton);
+    } else {
+      const pinButton = document.createElement("button");
+      pinButton.className = "card-button pin-button";
+      pinButton.type = "button";
+      pinButton.textContent = isPinned ? "Unpin" : "Pin";
+      pinButton.dataset.noteId = note.id;
+      pinButton.dataset.pinned = String(isPinned);
+      pinButton.setAttribute("aria-pressed", String(isPinned));
 
-    const deleteButton = document.createElement("button");
-    deleteButton.className = "delete-button";
-    deleteButton.type = "button";
-    deleteButton.textContent = "Delete";
-    deleteButton.dataset.noteId = note.id;
+      const rightActions = document.createElement("div");
+      rightActions.className = "note-actions-right";
 
-    rightActions.append(editButton, deleteButton);
-    actions.append(pinButton, rightActions);
-    detailsInner.append(content, meta, actions);
+      const editButton = document.createElement("button");
+      editButton.className = "card-button edit-button";
+      editButton.type = "button";
+      editButton.textContent = "Edit";
+      editButton.dataset.noteId = note.id;
+
+      const deleteButton = document.createElement("button");
+      deleteButton.className = "delete-button trash-button";
+      deleteButton.type = "button";
+      deleteButton.textContent = "Trash";
+      deleteButton.dataset.noteId = note.id;
+
+      rightActions.append(editButton, deleteButton);
+      actions.append(pinButton, rightActions);
+    }
+
+    detailsInner.append(meta, actions);
     details.append(detailsInner);
     card.append(title, details);
     item.append(card);
@@ -555,7 +679,7 @@ function updatePagination(totalPages) {
   nextButton.disabled = currentPage >= totalPages - 1;
 }
 
-// 4. Add a new note (POST) or save edits (PATCH)
+// 4. Add a new note (INSERT) or save edits (UPDATE)
 noteForm.addEventListener("submit", async function (event) {
   event.preventDefault();
   if (!currentSession) return;
@@ -563,6 +687,7 @@ noteForm.addEventListener("submit", async function (event) {
   const title = titleInput.value.trim();
   const content = contentInput.value.trim();
   const category = categoryInput.value;
+  const selectedFile = imageInput.files[0] || null;
 
   if (!title || !content) {
     statusMessage.textContent = "Please enter both a title and content.";
@@ -571,63 +696,83 @@ noteForm.addEventListener("submit", async function (event) {
 
   const isEditing = editingNoteId !== null;
   submitButton.disabled = true;
-  statusMessage.textContent = isEditing ? "Saving changes..." : "Adding note...";
+  statusMessage.textContent = selectedFile
+    ? "Uploading image..."
+    : isEditing
+      ? "Saving changes..."
+      : "Adding note...";
+
+  let uploadedPath = null;
 
   try {
+    if (selectedFile) {
+      uploadedPath = await uploadNoteImage(selectedFile);
+    }
+
     if (isEditing) {
-      const response = await fetch(`${NOTES_URL}?id=eq.${editingNoteId}`, {
-        method: "PATCH",
-        headers: {
-          ...getHeaders(),
-          Prefer: "return=representation",
-        },
-        body: JSON.stringify({
+      const oldImagePath = editingImagePath;
+      const nextImagePath = uploadedPath
+        ? uploadedPath
+        : removeExistingImage
+          ? null
+          : editingImagePath;
+
+      // Postgres trigger automatically updates updated_at!
+      const { data, error } = await supabaseClient
+        .from(NOTES_TABLE)
+        .update({
           Title: title,
           Content: content,
           category,
-          updated_at: new Date().toISOString(),
-        }),
-      });
+          image_path: nextImagePath,
+        })
+        .eq("id", editingNoteId)
+        .select();
 
-      if (!response.ok) {
-        throw new Error(await getErrorMessage(response, "Could not update note."));
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error("Note could not be updated. Check your UPDATE policy in Supabase.");
       }
 
-      const updatedRows = await response.json();
-      if (updatedRows.length === 0) {
-        throw new Error("Note could not be updated. Check your UPDATE policy in Supabase.");
+      // Clean up old file if replaced or removed
+      if (oldImagePath && oldImagePath !== nextImagePath) {
+        await deleteStorageImage(oldImagePath);
       }
 
       resetFormMode();
       await loadNotes();
       statusMessage.textContent = "Note updated.";
     } else {
-      const response = await fetch(NOTES_URL, {
-        method: "POST",
-        headers: {
-          ...getHeaders(),
-          Prefer: "return=minimal",
-        },
-        body: JSON.stringify({
-          Title: title,
-          Content: content,
-          category,
-          pinned: false,
-        }),
+      const { error } = await supabaseClient.from(NOTES_TABLE).insert({
+        Title: title,
+        Content: content,
+        category,
+        pinned: false,
+        image_path: uploadedPath,
       });
 
-      if (!response.ok) {
-        throw new Error(await getErrorMessage(response, "Could not add note."));
-      }
+      if (error) throw error;
 
       noteForm.reset();
       searchInput.value = "";
       clearSearchButton.hidden = true;
       currentPage = 0;
+
+      if (selectedCategory === "Trash") {
+        selectedCategory = "All";
+        for (const pill of filterButtons) {
+          pill.setAttribute("aria-pressed", String(pill.dataset.category === "All"));
+        }
+      }
+
       await loadNotes();
       statusMessage.textContent = "Note added.";
     }
   } catch (error) {
+    // If database write failed after uploading a new file, clean up the orphan image
+    if (uploadedPath) {
+      await deleteStorageImage(uploadedPath);
+    }
     statusMessage.textContent = error.message;
   } finally {
     submitButton.disabled = false;
@@ -639,45 +784,36 @@ cancelEditButton.addEventListener("click", function () {
   statusMessage.textContent = "Edit cancelled.";
 });
 
-// 5. Handle Pin, Edit, and Delete button clicks inside note cards
+// 5. Handle Pin, Edit, Trash, Restore, and Delete Forever button clicks
 notesList.addEventListener("click", async function (event) {
   const button = event.target.closest("button");
   if (!button || !currentSession) return;
 
   const noteId = Number(button.dataset.noteId);
+  const note = loadedNotes.find((item) => item.id === noteId);
 
-  // Edit button -> load note into the form
+  // Edit button
   if (button.classList.contains("edit-button")) {
-    const note = loadedNotes.find((item) => item.id === noteId);
-    if (note) {
-      startEditingNote(note);
-    }
+    if (note) startEditingNote(note);
     return;
   }
 
-  // Pin / Unpin button -> PATCH pinned boolean
+  // Pin / Unpin button
   if (button.classList.contains("pin-button")) {
     const currentlyPinned = button.dataset.pinned === "true";
     button.disabled = true;
     statusMessage.textContent = currentlyPinned ? "Unpinning note..." : "Pinning note...";
 
     try {
-      const response = await fetch(`${NOTES_URL}?id=eq.${noteId}`, {
-        method: "PATCH",
-        headers: {
-          ...getHeaders(),
-          Prefer: "return=representation",
-        },
-        body: JSON.stringify({ pinned: !currentlyPinned }),
-      });
+      const { data, error } = await supabaseClient
+        .from(NOTES_TABLE)
+        .update({ pinned: !currentlyPinned })
+        .eq("id", noteId)
+        .select();
 
-      if (!response.ok) {
-        throw new Error(await getErrorMessage(response, "Could not update pin status."));
-      }
-
-      const updatedRows = await response.json();
-      if (updatedRows.length === 0) {
-        throw new Error("Could not update pin status. Check your UPDATE policy in Supabase.");
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error("Could not update pin status.");
       }
 
       await loadNotes();
@@ -689,39 +825,85 @@ notesList.addEventListener("click", async function (event) {
     return;
   }
 
-  // Delete button -> DELETE row
-  if (button.classList.contains("delete-button")) {
-    if (!confirm("Delete this note?")) return;
-
+  // Move to Trash (soft delete)
+  if (button.classList.contains("trash-button")) {
     button.disabled = true;
-    statusMessage.textContent = "Deleting note...";
+    statusMessage.textContent = "Moving to trash...";
 
     try {
-      const response = await fetch(`${NOTES_URL}?id=eq.${noteId}`, {
-        method: "DELETE",
-        headers: {
-          ...getHeaders(),
-          Prefer: "return=representation",
-        },
-      });
+      const { data, error } = await supabaseClient
+        .from(NOTES_TABLE)
+        .update({ deleted_at: new Date().toISOString(), pinned: false })
+        .eq("id", noteId)
+        .select();
 
-      if (!response.ok) {
-        throw new Error(await getErrorMessage(response, "Could not delete note."));
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error("Note could not be moved to trash.");
       }
 
-      const deletedRows = await response.json();
-      if (deletedRows.length === 0) {
-        statusMessage.textContent = "Note could not be deleted.";
-        button.disabled = false;
-        return;
-      }
+      if (editingNoteId === noteId) resetFormMode();
 
-      if (editingNoteId === noteId) {
-        resetFormMode();
+      await loadNotes();
+      statusMessage.textContent = "Moved to trash.";
+    } catch (error) {
+      statusMessage.textContent = error.message;
+      button.disabled = false;
+    }
+    return;
+  }
+
+  // Restore from Trash
+  if (button.classList.contains("restore-button")) {
+    button.disabled = true;
+    statusMessage.textContent = "Restoring note...";
+
+    try {
+      const { data, error } = await supabaseClient
+        .from(NOTES_TABLE)
+        .update({ deleted_at: null })
+        .eq("id", noteId)
+        .select();
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error("Note could not be restored.");
       }
 
       await loadNotes();
-      statusMessage.textContent = "Note deleted.";
+      statusMessage.textContent = "Note restored.";
+    } catch (error) {
+      statusMessage.textContent = error.message;
+      button.disabled = false;
+    }
+    return;
+  }
+
+  // Delete forever (permanent delete + remove image from Storage)
+  if (button.classList.contains("delete-forever-button")) {
+    if (!confirm("Permanently delete this note? This cannot be undone.")) return;
+
+    button.disabled = true;
+    statusMessage.textContent = "Deleting permanently...";
+
+    try {
+      const { data, error } = await supabaseClient
+        .from(NOTES_TABLE)
+        .delete()
+        .eq("id", noteId)
+        .select();
+
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error("Note could not be deleted.");
+      }
+
+      if (data[0].image_path) {
+        await deleteStorageImage(data[0].image_path);
+      }
+
+      await loadNotes();
+      statusMessage.textContent = "Note permanently deleted.";
     } catch (error) {
       statusMessage.textContent = error.message;
       button.disabled = false;
@@ -746,7 +928,7 @@ clearSearchButton.addEventListener("click", function () {
   loadNotes();
 });
 
-// 7. Category filter pills
+// 7. Category & Trash filter pills
 for (const button of filterButtons) {
   button.addEventListener("click", function () {
     selectedCategory = button.dataset.category;
