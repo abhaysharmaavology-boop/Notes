@@ -10,15 +10,28 @@ const userBar = document.querySelector("#user-bar");
 const userEmailLabel = document.querySelector("#user-email");
 const logoutButton = document.querySelector("#logout-button");
 const authPanel = document.querySelector("#auth-panel");
+const authTabs = document.querySelector("#auth-tabs");
 const authHeading = document.querySelector("#auth-heading");
 const authDescription = document.querySelector("#auth-description");
 const loginTab = document.querySelector("#login-tab");
 const signupTab = document.querySelector("#signup-tab");
 const authForm = document.querySelector("#auth-form");
+const nameGroup = document.querySelector("#name-group");
+const authNameInput = document.querySelector("#auth-name");
 const authEmailInput = document.querySelector("#auth-email");
+const passwordGroup = document.querySelector("#password-group");
 const authPasswordInput = document.querySelector("#auth-password");
+const togglePasswordButton = document.querySelector("#toggle-password");
+const forgotPasswordLink = document.querySelector("#forgot-password-link");
+const backToLoginButton = document.querySelector("#back-to-login");
 const authSubmitButton = document.querySelector("#auth-submit");
 const authStatus = document.querySelector("#auth-status");
+const recoveryPanel = document.querySelector("#recovery-panel");
+const recoveryForm = document.querySelector("#recovery-form");
+const newPasswordInput = document.querySelector("#new-password");
+const toggleNewPasswordButton = document.querySelector("#toggle-new-password");
+const recoverySubmitButton = document.querySelector("#recovery-submit");
+const recoveryStatus = document.querySelector("#recovery-status");
 const workspace = document.querySelector("#workspace");
 
 // Notes UI elements
@@ -43,8 +56,10 @@ const nextButton = document.querySelector("#next-page");
 const pageIndicator = document.querySelector("#page-indicator");
 
 const NOTES_PER_PAGE = 10;
-let authMode = "login"; // "login" or "signup"
+let authMode = "login"; // "login", "signup", or "forgot"
+let isRecoveringPassword = false;
 let currentSession = null;
+let activeUserId = null;
 let currentPage = 0;
 let selectedCategory = "All";
 let editingNoteId = null;
@@ -81,19 +96,62 @@ async function getErrorMessage(response, fallback) {
   }
 }
 
-// Switch between Log in and Sign up modes
+// Show either the user's saved display name or their email
+function getUserLabel(user) {
+  return user?.user_metadata?.display_name || user?.email || "";
+}
+
+// Toggle password input visibility (eye button)
+function setupPasswordToggle(input, button) {
+  const eyeOpenIcon =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const eyeOffIcon =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.7 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.3"/><path d="M6.6 6.6A17.7 17.7 0 0 0 2 12s3.5 7 10 7a10.4 10.4 0 0 0 5.4-1.6"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+
+  button.addEventListener("click", function () {
+    const isHidden = input.type === "password";
+    input.type = isHidden ? "text" : "password";
+    button.setAttribute("aria-pressed", String(isHidden));
+    button.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
+    button.innerHTML = isHidden ? eyeOffIcon : eyeOpenIcon;
+  });
+}
+
+setupPasswordToggle(authPasswordInput, togglePasswordButton);
+setupPasswordToggle(newPasswordInput, toggleNewPasswordButton);
+
+// Switch between Log in, Sign up, and Forgot password modes
 function setAuthMode(mode) {
   authMode = mode;
   const isLogin = mode === "login";
+  const isSignup = mode === "signup";
+  const isForgot = mode === "forgot";
 
+  authTabs.hidden = isForgot;
   loginTab.setAttribute("aria-pressed", String(isLogin));
-  signupTab.setAttribute("aria-pressed", String(!isLogin));
-  authHeading.textContent = isLogin ? "Welcome back" : "Create your account";
-  authDescription.textContent = isLogin
-    ? "Log in with your email and password to access your notes."
-    : "Sign up with an email and password (at least 6 characters).";
-  authPasswordInput.autocomplete = isLogin ? "current-password" : "new-password";
-  authSubmitButton.textContent = isLogin ? "Log in" : "Create account";
+  signupTab.setAttribute("aria-pressed", String(isSignup));
+  nameGroup.hidden = !isSignup;
+  passwordGroup.hidden = isForgot;
+  authPasswordInput.required = !isForgot;
+  forgotPasswordLink.hidden = !isLogin;
+  backToLoginButton.hidden = !isForgot;
+
+  if (isLogin) {
+    authHeading.textContent = "Welcome back";
+    authDescription.textContent = "Log in with your email and password to access your notes.";
+    authPasswordInput.autocomplete = "current-password";
+    authSubmitButton.textContent = "Log in";
+  } else if (isSignup) {
+    authHeading.textContent = "Create your account";
+    authDescription.textContent = "Sign up with an email and password (at least 6 characters).";
+    authPasswordInput.autocomplete = "new-password";
+    authSubmitButton.textContent = "Create account";
+  } else {
+    authHeading.textContent = "Reset your password";
+    authDescription.textContent = "Enter your email and we will send you a password reset link.";
+    authSubmitButton.textContent = "Send reset link";
+  }
+
   authStatus.textContent = "";
 }
 
@@ -150,24 +208,35 @@ function stopRealtime() {
   }
 }
 
-// Show either the Login screen or the Notes workspace
+// Show either the Login screen, Password Reset screen, or Notes workspace
 function updateAuthUI(session) {
-  const previousUserId = currentSession ? currentSession.user.id : null;
   const nextUserId = session ? session.user.id : null;
   currentSession = session;
+
+  if (isRecoveringPassword && session) {
+    authPanel.hidden = true;
+    workspace.hidden = true;
+    userBar.hidden = true;
+    recoveryPanel.hidden = false;
+    return;
+  }
+
+  recoveryPanel.hidden = true;
 
   if (session) {
     authPanel.hidden = true;
     workspace.hidden = false;
     userBar.hidden = false;
-    userEmailLabel.textContent = session.user.email;
+    userEmailLabel.textContent = getUserLabel(session.user);
 
-    if (previousUserId !== nextUserId) {
+    if (activeUserId !== nextUserId) {
+      activeUserId = nextUserId;
       currentPage = 0;
       loadNotes();
       startRealtime();
     }
   } else {
+    activeUserId = null;
     stopRealtime();
     authPanel.hidden = false;
     workspace.hidden = true;
@@ -182,8 +251,11 @@ function updateAuthUI(session) {
   }
 }
 
-// Listen for login, logout, page reload (saved session), and token refresh
-supabaseClient.auth.onAuthStateChange(function (_event, session) {
+// Listen for login, logout, password recovery links, saved session, and token refresh
+supabaseClient.auth.onAuthStateChange(function (event, session) {
+  if (event === "PASSWORD_RECOVERY") {
+    isRecoveringPassword = true;
+  }
   updateAuthUI(session);
 });
 
@@ -195,15 +267,30 @@ signupTab.addEventListener("click", function () {
   setAuthMode("signup");
 });
 
-// Handle Sign up or Log in form submit
+forgotPasswordLink.addEventListener("click", function () {
+  setAuthMode("forgot");
+});
+
+backToLoginButton.addEventListener("click", function () {
+  setAuthMode("login");
+});
+
+// Handle Sign up, Log in, or Forgot password form submit
 authForm.addEventListener("submit", async function (event) {
   event.preventDefault();
 
   const email = authEmailInput.value.trim();
   const password = authPasswordInput.value;
+  const displayName = authNameInput.value.trim();
 
   authSubmitButton.disabled = true;
-  authStatus.textContent = authMode === "login" ? "Logging in..." : "Creating account...";
+  if (authMode === "login") {
+    authStatus.textContent = "Logging in...";
+  } else if (authMode === "signup") {
+    authStatus.textContent = "Creating account...";
+  } else {
+    authStatus.textContent = "Sending reset link...";
+  }
 
   try {
     if (authMode === "login") {
@@ -211,8 +298,15 @@ authForm.addEventListener("submit", async function (event) {
       if (error) throw error;
       authForm.reset();
       authStatus.textContent = "";
-    } else {
-      const { data, error } = await supabaseClient.auth.signUp({ email, password });
+    } else if (authMode === "signup") {
+      const { data, error } = await supabaseClient.auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo: window.location.origin,
+          data: displayName ? { display_name: displayName } : {},
+        },
+      });
       if (error) throw error;
 
       authForm.reset();
@@ -221,11 +315,64 @@ authForm.addEventListener("submit", async function (event) {
       } else {
         authStatus.textContent = "Account created! Check your email to confirm before logging in.";
       }
+    } else {
+      const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin,
+      });
+      if (error) throw error;
+      authStatus.textContent = "Password reset link sent! Check your email inbox.";
     }
   } catch (error) {
     authStatus.textContent = error.message;
   } finally {
     authSubmitButton.disabled = false;
+  }
+});
+
+// Handle setting a new password after clicking the reset email link
+recoveryForm.addEventListener("submit", async function (event) {
+  event.preventDefault();
+
+  const newPassword = newPasswordInput.value;
+  recoverySubmitButton.disabled = true;
+  recoveryStatus.textContent = "Updating password...";
+
+  try {
+    const { data, error } = await supabaseClient.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+
+    isRecoveringPassword = false;
+    recoveryForm.reset();
+    recoveryStatus.textContent = "";
+    currentSession.user = data.user;
+    updateAuthUI(currentSession);
+    statusMessage.textContent = "Password updated successfully.";
+  } catch (error) {
+    recoveryStatus.textContent = error.message;
+  } finally {
+    recoverySubmitButton.disabled = false;
+  }
+});
+
+// Click your name/email pill at the top right to edit your display name
+userEmailLabel.addEventListener("click", async function () {
+  if (!currentSession) return;
+
+  const currentName = currentSession.user.user_metadata?.display_name || "";
+  const updatedName = prompt("Enter your display name:", currentName);
+  if (updatedName === null) return;
+
+  try {
+    const { data, error } = await supabaseClient.auth.updateUser({
+      data: { display_name: updatedName.trim() },
+    });
+    if (error) throw error;
+
+    currentSession.user = data.user;
+    userEmailLabel.textContent = getUserLabel(data.user);
+    statusMessage.textContent = "Display name updated.";
+  } catch (error) {
+    statusMessage.textContent = error.message;
   }
 });
 

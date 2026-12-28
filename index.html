@@ -124,12 +124,29 @@
 
       .user-email {
         max-width: 220px;
+        padding: 4px 8px;
         overflow: hidden;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
         color: var(--text-muted);
+        cursor: pointer;
         font-size: 12.5px;
         font-weight: 500;
         text-overflow: ellipsis;
         white-space: nowrap;
+        transition:
+          background 150ms ease,
+          color 150ms ease;
+
+        &:hover {
+          background: var(--accent-pill-bg);
+          color: var(--text);
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--accent-ring);
+        }
       }
 
       .logout-button {
@@ -209,7 +226,87 @@
         gap: 10px;
       }
 
-      #auth-status {
+      .field-group {
+        display: grid;
+        gap: 7px;
+
+        &[hidden] {
+          display: none;
+        }
+      }
+
+      .password-field {
+        position: relative;
+
+        & input {
+          padding-inline-end: 44px;
+        }
+      }
+
+      .toggle-password {
+        position: absolute;
+        inset-inline-end: 8px;
+        inset-block-start: 50%;
+        display: grid;
+        width: 30px;
+        height: 30px;
+        place-items: center;
+        transform: translateY(-50%);
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text-muted);
+        cursor: pointer;
+        transition:
+          background 150ms ease,
+          color 150ms ease;
+
+        &:hover {
+          background: var(--accent-pill-bg);
+          color: var(--text);
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--accent-ring);
+        }
+
+        & svg {
+          width: 17px;
+          height: 17px;
+        }
+      }
+
+      .auth-helper-link {
+        justify-self: end;
+        margin-block-start: -2px;
+        padding: 2px 4px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--accent);
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 600;
+
+        &[hidden] {
+          display: none;
+        }
+
+        &:hover {
+          text-decoration: underline;
+        }
+
+        &:focus-visible {
+          outline: 2px solid var(--accent-ring);
+        }
+      }
+
+      .auth-tabs[hidden] {
+        display: none;
+      }
+
+      #auth-status,
+      #recovery-status {
         min-height: 20px;
         margin: 14px 0 0;
         color: var(--text-subtle);
@@ -1125,7 +1222,12 @@
         </div>
 
         <div id="user-bar" class="user-bar" hidden>
-          <span id="user-email" class="user-email"></span>
+          <button
+            id="user-email"
+            class="user-email"
+            type="button"
+            title="Click to update your display name"
+          ></button>
           <button id="logout-button" class="logout-button" type="button">
             Sign out
           </button>
@@ -1141,7 +1243,7 @@
           </p>
         </div>
 
-        <div class="auth-tabs" role="group" aria-label="Authentication mode">
+        <div id="auth-tabs" class="auth-tabs" role="group" aria-label="Authentication mode">
           <button id="login-tab" class="auth-tab" type="button" aria-pressed="true">
             Log in
           </button>
@@ -1151,6 +1253,17 @@
         </div>
 
         <form id="auth-form" class="auth-form">
+          <div id="name-group" class="field-group" hidden>
+            <label for="auth-name">Display name (optional)</label>
+            <input
+              id="auth-name"
+              type="text"
+              maxlength="60"
+              placeholder="e.g. Abhay"
+              autocomplete="name"
+            />
+          </div>
+
           <label for="auth-email">Email</label>
           <input
             id="auth-email"
@@ -1160,22 +1273,93 @@
             required
           />
 
-          <label for="auth-password">Password</label>
-          <input
-            id="auth-password"
-            type="password"
-            minlength="6"
-            placeholder="At least 6 characters"
-            autocomplete="current-password"
-            required
-          />
+          <div id="password-group" class="field-group">
+            <label for="auth-password">Password</label>
+            <div class="password-field">
+              <input
+                id="auth-password"
+                type="password"
+                minlength="6"
+                placeholder="At least 6 characters"
+                autocomplete="current-password"
+                required
+              />
+              <button
+                id="toggle-password"
+                class="toggle-password"
+                type="button"
+                aria-label="Show password"
+                aria-pressed="false"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <button id="forgot-password-link" class="auth-helper-link" type="button">
+            Forgot password?
+          </button>
 
           <button id="auth-submit" class="submit-button" type="submit">
             Log in
           </button>
+
+          <button id="back-to-login" class="auth-helper-link" type="button" hidden>
+            Back to log in
+          </button>
         </form>
 
         <p id="auth-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section
+        id="recovery-panel"
+        class="panel auth-panel"
+        aria-labelledby="recovery-heading"
+        hidden
+      >
+        <div class="panel-heading">
+          <p class="eyebrow">Account recovery</p>
+          <h2 id="recovery-heading">Set a new password</h2>
+          <p class="panel-description">
+            Choose a new password for your account (at least 6 characters).
+          </p>
+        </div>
+
+        <form id="recovery-form" class="auth-form">
+          <label for="new-password">New password</label>
+          <div class="password-field">
+            <input
+              id="new-password"
+              type="password"
+              minlength="6"
+              placeholder="At least 6 characters"
+              autocomplete="new-password"
+              required
+            />
+            <button
+              id="toggle-new-password"
+              class="toggle-password"
+              type="button"
+              aria-label="Show password"
+              aria-pressed="false"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            </button>
+          </div>
+
+          <button id="recovery-submit" class="submit-button" type="submit">
+            Update password
+          </button>
+        </form>
+
+        <p id="recovery-status" role="status" aria-live="polite"></p>
       </section>
 
       <div id="workspace" class="workspace" hidden>
