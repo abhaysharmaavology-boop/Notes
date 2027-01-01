@@ -730,50 +730,66 @@ export async function loadNotes() {
     showLoadingSkeletons(notesList, 6);
   }
 
-  // Always scope personal library to current user so other users' public notes don't mix in
-  let query = supabaseClient
-    .from(NOTES_TABLE)
-    .select("*", { count: "exact" })
-    .eq("user_id", currentSession.user.id)
-    .range(from, to);
-
-  if (isTrashView) {
-    query = query
-      .not("deleted_at", "is", null)
-      .order("deleted_at", { ascending: false });
-  } else {
-    query = query.is("deleted_at", null).order("pinned", { ascending: false });
-
-    if (selectedSort === "oldest") {
-      query = query.order("id", { ascending: true });
-    } else if (selectedSort === "updated") {
-      query = query
-        .order("updated_at", { ascending: false, nullsFirst: false })
-        .order("id", { ascending: false });
-    } else if (selectedSort === "title") {
-      query = query.order("Title", { ascending: true });
-    } else {
-      query = query.order("id", { ascending: false });
-    }
-
-    if (selectedCategory !== "All") {
-      query = query.eq("category", selectedCategory);
-    }
-  }
-
-  if (search) {
-    query = query.or(`Title.ilike.%${search}%,Content.ilike.%${search}%`);
-  }
-
   try {
-    const { data: notes, count, error } = await query;
-    if (error) throw error;
+    let notes;
+    let count;
+
+    if (search) {
+      const { data, error } = await supabaseClient.rpc("search_notes", {
+        p_search_query: search,
+        p_category: isTrashView || selectedCategory === "All" ? null : selectedCategory,
+        p_trash_only: isTrashView,
+        p_page_size: NOTES_PER_PAGE,
+        p_page_offset: from,
+      });
+
+      if (error) throw error;
+      notes = (data || []).map((row) => row.note).filter(Boolean);
+      count = data?.[0]?.total_count ?? 0;
+    } else {
+      // Scope the personal library to the signed-in user.
+      let query = supabaseClient
+        .from(NOTES_TABLE)
+        .select("*", { count: "exact" })
+        .eq("user_id", currentSession.user.id)
+        .range(from, to);
+
+      if (isTrashView) {
+        query = query
+          .not("deleted_at", "is", null)
+          .order("deleted_at", { ascending: false });
+      } else {
+        query = query.is("deleted_at", null).order("pinned", { ascending: false });
+
+        if (selectedSort === "oldest") {
+          query = query.order("id", { ascending: true });
+        } else if (selectedSort === "updated") {
+          query = query
+            .order("updated_at", { ascending: false, nullsFirst: false })
+            .order("id", { ascending: false });
+        } else if (selectedSort === "title") {
+          query = query.order("Title", { ascending: true });
+        } else {
+          query = query.order("id", { ascending: false });
+        }
+
+        if (selectedCategory !== "All") {
+          query = query.eq("category", selectedCategory);
+        }
+      }
+
+      const result = await query;
+      if (result.error) throw result.error;
+      notes = result.data || [];
+      count = result.count;
+    }
 
     const totalCount = count ?? 0;
     const totalPages = Math.ceil(totalCount / NOTES_PER_PAGE);
 
-    if (totalPages > 0 && currentPage >= totalPages) {
-      currentPage = totalPages - 1;
+    const lastPage = Math.max(totalPages - 1, 0);
+    if (currentPage > lastPage) {
+      currentPage = lastPage;
       await loadNotes();
       return;
     }
