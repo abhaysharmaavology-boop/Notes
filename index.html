@@ -201,6 +201,32 @@
         <p id="recovery-status" role="status" aria-live="polite"></p>
       </section>
 
+      <section
+        id="shared-panel"
+        class="panel shared-panel"
+        aria-labelledby="shared-title"
+        hidden
+      >
+        <div class="shared-header">
+          <div>
+            <p class="eyebrow">Shared note &middot; Read-only</p>
+            <h2 id="shared-title" class="shared-title">Loading note...</h2>
+          </div>
+          <div id="shared-meta" class="note-meta"></div>
+        </div>
+
+        <p id="shared-content" class="shared-content"></p>
+
+        <div class="shared-actions">
+          <a id="shared-home-link" class="cancel-button shared-link-button" href="./">
+            Open My Notes
+          </a>
+          <button id="shared-copy-button" class="submit-button shared-copy-button" type="button" hidden>
+            Copy link
+          </button>
+        </div>
+      </section>
+
       <div id="workspace" class="workspace" hidden>
         <section class="panel composer" aria-labelledby="composer-heading">
           <div class="panel-heading">

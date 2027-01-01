@@ -1511,6 +1511,112 @@ textarea {
   }
 }
 
+/* =========================================
+   11. Public Shared Note View & Share Controls
+   ========================================= */
+.shared-panel {
+  width: min(680px, 100%);
+  margin: 28px auto 0;
+  padding: 36px;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.shared-header {
+  padding-block-end: 18px;
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.shared-title {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(24px, 4vw, 32px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.shared-content {
+  margin: 22px 0 0;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.shared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-start: 28px;
+  padding-block-start: 18px;
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.shared-link-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.shared-copy-button {
+  flex: 0 0 auto;
+  padding-inline: 20px;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.note-share-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.note-share-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-block-start: 10px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-card));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-soft));
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.note-share-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.share-button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.note-actions-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

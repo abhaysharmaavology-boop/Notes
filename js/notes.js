@@ -5,6 +5,7 @@ import {
   STORAGE_BUCKET,
   supabaseClient,
 } from "./config.js";
+import { buildShareUrl, copyToClipboard } from "./share.js";
 import { formatDate, showLoadingSkeletons, showToast } from "./ui.js";
 
 const workspace = document.querySelector("#workspace");
@@ -154,7 +155,8 @@ function escapeCsvCell(value) {
 async function fetchAllActiveNotes() {
   const { data, error } = await supabaseClient
     .from(NOTES_TABLE)
-    .select("id,Title,Content,category,pinned,created_at,updated_at")
+    .select("id,Title,Content,category,pinned,is_public,share_id,created_at,updated_at")
+    .eq("user_id", currentSession.user.id)
     .is("deleted_at", null)
     .order("pinned", { ascending: false })
     .order("id", { ascending: false });
@@ -220,6 +222,7 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
   for (const note of notes) {
     const category = note.category || "Personal";
     const isPinned = Boolean(note.pinned);
+    const isPublic = Boolean(note.is_public);
 
     const item = document.createElement("li");
 
@@ -285,6 +288,13 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
         meta.append(pinBadge);
       }
 
+      if (isPublic) {
+        const shareBadge = document.createElement("span");
+        shareBadge.className = "note-share-badge";
+        shareBadge.textContent = "Shared";
+        meta.append(shareBadge);
+      }
+
       if (note.created_at) {
         const dateText = document.createElement("span");
         dateText.textContent = note.updated_at
@@ -312,6 +322,9 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
 
       actions.append(restoreButton, deleteForeverButton);
     } else {
+      const leftActions = document.createElement("div");
+      leftActions.className = "note-actions-left";
+
       const pinButton = document.createElement("button");
       pinButton.className = "card-button pin-button";
       pinButton.type = "button";
@@ -319,6 +332,16 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
       pinButton.dataset.noteId = note.id;
       pinButton.dataset.pinned = String(isPinned);
       pinButton.setAttribute("aria-pressed", String(isPinned));
+
+      const shareButton = document.createElement("button");
+      shareButton.className = "card-button share-button";
+      shareButton.type = "button";
+      shareButton.textContent = isPublic ? "Shared" : "Share";
+      shareButton.dataset.noteId = note.id;
+      shareButton.dataset.public = String(isPublic);
+      shareButton.setAttribute("aria-pressed", String(isPublic));
+
+      leftActions.append(pinButton, shareButton);
 
       const rightActions = document.createElement("div");
       rightActions.className = "note-actions-right";
@@ -336,10 +359,33 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
       deleteButton.dataset.noteId = note.id;
 
       rightActions.append(editButton, deleteButton);
-      actions.append(pinButton, rightActions);
+      actions.append(leftActions, rightActions);
     }
 
-    detailsInner.append(meta, actions);
+    detailsInner.append(meta);
+
+    if (!isTrashView && isPublic && note.share_id) {
+      const shareRow = document.createElement("div");
+      shareRow.className = "note-share-row";
+
+      const shareLabel = document.createElement("span");
+      shareLabel.textContent = "Public link active";
+
+      const shareActions = document.createElement("div");
+      shareActions.className = "note-share-actions";
+
+      const copyLinkBtn = document.createElement("button");
+      copyLinkBtn.className = "card-button copy-share-button";
+      copyLinkBtn.type = "button";
+      copyLinkBtn.textContent = "Copy link";
+      copyLinkBtn.dataset.shareId = note.share_id;
+
+      shareActions.append(copyLinkBtn);
+      shareRow.append(shareLabel, shareActions);
+      detailsInner.append(shareRow);
+    }
+
+    detailsInner.append(actions);
     details.append(detailsInner);
     card.append(title, details);
     item.append(card);
@@ -364,9 +410,11 @@ export async function loadNotes() {
     showLoadingSkeletons(notesList, 6);
   }
 
+  // Always scope personal library to current user so other users' public notes don't mix in
   let query = supabaseClient
     .from(NOTES_TABLE)
     .select("*", { count: "exact" })
+    .eq("user_id", currentSession.user.id)
     .range(from, to);
 
   if (isTrashView) {
@@ -636,6 +684,54 @@ export function initNotes() {
       return;
     }
 
+    if (button.classList.contains("copy-share-button")) {
+      const shareId = button.dataset.shareId;
+      if (shareId) {
+        const copied = await copyToClipboard(buildShareUrl(shareId));
+        if (copied) showToast("Share link copied!", "success");
+      }
+      return;
+    }
+
+    if (button.classList.contains("share-button")) {
+      const currentlyPublic = button.dataset.public === "true";
+      button.disabled = true;
+      statusMessage.textContent = currentlyPublic ? "Making note private..." : "Creating share link...";
+
+      try {
+        const { data, error } = await supabaseClient
+          .from(NOTES_TABLE)
+          .update({ is_public: !currentlyPublic })
+          .eq("id", noteId)
+          .select();
+
+        if (error) throw error;
+        if (!data || data.length === 0) {
+          throw new Error("Could not update sharing status.");
+        }
+
+        const updatedNote = data[0];
+        await loadNotes();
+
+        if (!currentlyPublic && updatedNote.share_id) {
+          const copied = await copyToClipboard(buildShareUrl(updatedNote.share_id));
+          statusMessage.textContent = "Note is now public.";
+          showToast(
+            copied ? "Public link created & copied!" : "Note is now public.",
+            "success",
+          );
+        } else {
+          statusMessage.textContent = "Note is now private.";
+          showToast("Sharing turned off.", "info");
+        }
+      } catch (error) {
+        statusMessage.textContent = error.message;
+        showToast(error.message, "error");
+        button.disabled = false;
+      }
+      return;
+    }
+
     if (button.classList.contains("trash-button")) {
       button.disabled = true;
       statusMessage.textContent = "Moving to trash...";
@@ -643,7 +739,11 @@ export function initNotes() {
       try {
         const { data, error } = await supabaseClient
           .from(NOTES_TABLE)
-          .update({ deleted_at: new Date().toISOString(), pinned: false })
+          .update({
+            deleted_at: new Date().toISOString(),
+            pinned: false,
+            is_public: false,
+          })
           .eq("id", noteId)
           .select();
 
