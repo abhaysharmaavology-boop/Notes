@@ -8,7 +8,9 @@ network response is lost after Supabase has already accepted the note.
 
 Pending captures remain on that browser until they sync or the user discards
 them. They are not encrypted by the app; do not use offline capture on a device
-that other people can access.
+that other people can access. Apply
+`migrations/20270101171500_allow_inbox_category.sql` as well so the database's
+category constraint accepts Inbox captures.
 
 # Scheduled trash cleanup
 
