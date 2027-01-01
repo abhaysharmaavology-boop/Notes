@@ -1,4 +1,5 @@
 import { NOTES_TABLE, supabaseClient } from "./config.js";
+import { renderMarkdown } from "./markdown.js";
 import { formatDate, showToast } from "./ui.js";
 
 const authPanel = document.querySelector("#auth-panel");
@@ -85,7 +86,7 @@ async function loadSharedNote(shareId) {
 
     const category = note.category || "Personal";
     sharedTitle.textContent = note.Title;
-    sharedContent.textContent = note.Content;
+    sharedContent.replaceChildren(renderMarkdown(note.Content));
     document.title = `${note.Title} | Shared Note`;
 
     sharedMeta.innerHTML = "";

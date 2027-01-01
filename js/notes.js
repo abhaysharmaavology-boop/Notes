@@ -5,6 +5,7 @@ import {
   STORAGE_BUCKET,
   supabaseClient,
 } from "./config.js";
+import { renderMarkdown } from "./markdown.js";
 import { buildShareUrl, copyToClipboard } from "./share.js";
 import { formatDate, showLoadingSkeletons, showToast } from "./ui.js";
 
@@ -14,6 +15,9 @@ const composerHeading = document.querySelector("#composer-heading");
 const titleInput = document.querySelector("#note-title");
 const categoryInput = document.querySelector("#note-category");
 const contentInput = document.querySelector("#note-content");
+const contentPreview = document.querySelector("#note-content-preview");
+const writeModeButton = document.querySelector("#content-write-mode");
+const previewModeButton = document.querySelector("#content-preview-mode");
 const imageInput = document.querySelector("#note-image");
 const existingImageRow = document.querySelector("#existing-image-row");
 const existingImageName = document.querySelector("#existing-image-name");
@@ -47,9 +51,32 @@ let loadedNotes = [];
 let searchTimer = null;
 let notesChannel = null;
 let hasLoadedOnce = false;
+let isPreviewingContent = false;
+
+function setContentMode(mode) {
+  isPreviewingContent = mode === "preview";
+  contentInput.hidden = isPreviewingContent;
+  contentInput.required = !isPreviewingContent;
+  contentPreview.hidden = !isPreviewingContent;
+  writeModeButton.setAttribute("aria-pressed", String(!isPreviewingContent));
+  previewModeButton.setAttribute("aria-pressed", String(isPreviewingContent));
+
+  if (isPreviewingContent) {
+    contentPreview.replaceChildren();
+    if (contentInput.value.trim()) {
+      contentPreview.append(renderMarkdown(contentInput.value));
+    } else {
+      const emptyMessage = document.createElement("p");
+      emptyMessage.className = "markdown-empty";
+      emptyMessage.textContent = "Nothing to preview yet.";
+      contentPreview.append(emptyMessage);
+    }
+  }
+}
 
 // --- Form Mode Helpers ---
 function resetFormMode() {
+  setContentMode("write");
   editingNoteId = null;
   editingImagePath = null;
   removeExistingImage = false;
@@ -246,8 +273,9 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
     const detailsInner = document.createElement("div");
     detailsInner.className = "note-details-inner";
 
-    const content = document.createElement("p");
-    content.textContent = note.Content;
+    const content = document.createElement("div");
+    content.className = "markdown-content";
+    content.append(renderMarkdown(note.Content));
     detailsInner.append(content);
 
     if (note.image_path && imageUrls[note.image_path]) {
@@ -496,6 +524,9 @@ export function clearNotesState() {
 
 // --- Event Wiring ---
 export function initNotes() {
+  writeModeButton.addEventListener("click", () => setContentMode("write"));
+  previewModeButton.addEventListener("click", () => setContentMode("preview"));
+
   removeImageButton.addEventListener("click", function () {
     removeExistingImage = true;
     imageInput.value = "";
