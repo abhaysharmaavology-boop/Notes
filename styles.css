@@ -1276,19 +1276,41 @@ textarea {
 }
 
 .note-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  display: grid;
+  gap: 7px;
+  max-width: 340px;
   margin-block-start: 12px;
   padding-block-start: 10px;
   border-block-start: 1px solid var(--border-subtle);
 }
 
 .note-actions-right {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+}
+
+.note-actions-left {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.note-actions .card-button,
+.note-actions .delete-button {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 3px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.note-card.is-trashed .note-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.note-actions > .inline-confirm {
+  grid-column: 1 / -1;
 }
 
 .card-button {
@@ -1805,12 +1827,6 @@ textarea {
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
-}
-
-.note-actions-left {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -228,6 +228,24 @@ async function deleteStorageImage(path) {
   }
 }
 
+async function removeStorageImage(path) {
+  const { error } = await supabaseClient.storage.from(STORAGE_BUCKET).remove([path]);
+  if (error) throw error;
+}
+
+async function copyStorageImage(path, userId) {
+  const fileName = (path.split("/").pop() || "attachment").replace(
+    /[^a-zA-Z0-9._-]/g,
+    "_",
+  );
+  const uniqueId = globalThis.crypto?.randomUUID?.() ||
+    `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const copyPath = `${userId}/${uniqueId}-${fileName}`;
+  const { error } = await supabaseClient.storage.from(STORAGE_BUCKET).copy(path, copyPath);
+  if (error) throw error;
+  return copyPath;
+}
+
 async function fetchAllTrashedNotes(userId) {
   const pageSize = 500;
   const notes = [];
@@ -552,7 +570,13 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
       shareButton.dataset.public = String(isPublic);
       shareButton.setAttribute("aria-pressed", String(isPublic));
 
-      leftActions.append(pinButton, shareButton);
+      const copyTextButton = document.createElement("button");
+      copyTextButton.className = "card-button copy-note-button";
+      copyTextButton.type = "button";
+      copyTextButton.textContent = "Copy text";
+      copyTextButton.dataset.noteId = note.id;
+
+      leftActions.append(pinButton, shareButton, copyTextButton);
 
       const rightActions = document.createElement("div");
       rightActions.className = "note-actions-right";
@@ -563,13 +587,19 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
       editButton.textContent = "Edit";
       editButton.dataset.noteId = note.id;
 
+      const duplicateButton = document.createElement("button");
+      duplicateButton.className = "card-button duplicate-note-button";
+      duplicateButton.type = "button";
+      duplicateButton.textContent = "Duplicate";
+      duplicateButton.dataset.noteId = note.id;
+
       const deleteButton = document.createElement("button");
       deleteButton.className = "delete-button trash-button";
       deleteButton.type = "button";
       deleteButton.textContent = "Trash";
       deleteButton.dataset.noteId = note.id;
 
-      rightActions.append(editButton, deleteButton);
+      rightActions.append(editButton, duplicateButton, deleteButton);
       actions.append(leftActions, rightActions);
     }
 
@@ -952,6 +982,59 @@ export function initNotes() {
       if (shareId) {
         const copied = await copyToClipboard(buildShareUrl(shareId));
         if (copied) showToast("Share link copied!", "success");
+      }
+      return;
+    }
+
+    if (button.classList.contains("copy-note-button")) {
+      if (!note) return;
+      const copied = await copyToClipboard(`${note.Title}\n\n${note.Content}`);
+      if (copied) showToast("Note text copied to clipboard.", "success");
+      return;
+    }
+
+    if (button.classList.contains("duplicate-note-button")) {
+      if (!note) return;
+
+      button.disabled = true;
+      statusMessage.textContent = "Duplicating note...";
+      let copiedImagePath = null;
+
+      try {
+        if (note.image_path) {
+          copiedImagePath = await copyStorageImage(note.image_path, currentSession.user.id);
+        }
+
+        const suffix = " (copy)";
+        const title = `${String(note.Title).slice(0, 200 - suffix.length)}${suffix}`;
+        const { error } = await supabaseClient.from(NOTES_TABLE).insert({
+          Title: title,
+          Content: note.Content,
+          category: note.category || "Personal",
+          pinned: false,
+          is_public: false,
+          image_path: copiedImagePath,
+        });
+
+        if (error) throw error;
+        copiedImagePath = null;
+        currentPage = 0;
+        await loadNotes();
+        statusMessage.textContent = "Note duplicated.";
+        showToast("Note duplicated.", "success");
+      } catch (error) {
+        let message = error.message;
+        if (copiedImagePath) {
+          try {
+            await removeStorageImage(copiedImagePath);
+          } catch (cleanupError) {
+            message = `${message} The copied image could not be removed: ${cleanupError.message}`;
+          }
+        }
+        statusMessage.textContent = message;
+        showToast(message, "error");
+      } finally {
+        button.disabled = false;
       }
       return;
     }
