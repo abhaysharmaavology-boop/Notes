@@ -5,6 +5,12 @@ import { initThemeToggle } from "./ui.js";
 
 initThemeToggle();
 
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./service-worker.js").catch((error) => {
+    console.error("Service worker registration failed:", error);
+  });
+}
+
 // If URL has ?share=<uuid>, show the read-only shared note view instead of login
 const isSharedPage = initSharedView();
 if (!isSharedPage) {
