@@ -257,22 +257,27 @@
 
             <div class="markdown-editor-heading">
               <label for="note-content">Content</label>
-              <div class="markdown-mode-toggle" role="group" aria-label="Content editor mode">
-                <button
-                  id="content-write-mode"
-                  class="markdown-mode-button"
-                  type="button"
-                  aria-pressed="true"
-                >
-                  Write
-                </button>
-                <button
-                  id="content-preview-mode"
-                  class="markdown-mode-button"
-                  type="button"
-                  aria-pressed="false"
-                >
-                  Preview
+              <div class="markdown-editor-tools">
+                <div class="markdown-mode-toggle" role="group" aria-label="Content editor mode">
+                  <button
+                    id="content-write-mode"
+                    class="markdown-mode-button"
+                    type="button"
+                    aria-pressed="true"
+                  >
+                    Write
+                  </button>
+                  <button
+                    id="content-preview-mode"
+                    class="markdown-mode-button"
+                    type="button"
+                    aria-pressed="false"
+                  >
+                    Preview
+                  </button>
+                </div>
+                <button id="insert-checklist-item" class="markdown-insert-button" type="button">
+                  Add checklist item
                 </button>
               </div>
             </div>
@@ -285,8 +290,8 @@
             ></textarea>
             <div id="note-content-preview" class="markdown-preview markdown-content" hidden></div>
             <p class="markdown-help">
-              Markdown: # heading, **bold**, *italic*, - list, [link](https://example.com), and
-              fenced code blocks.
+              Use Add checklist item to insert a checkbox; press Enter on a checklist line to add
+              another. Markdown syntax is also supported.
             </p>
 
             <label for="note-image">Image attachment (optional, max 5 MB)</label>

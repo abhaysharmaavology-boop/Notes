@@ -5,7 +5,7 @@ import {
   STORAGE_BUCKET,
   supabaseClient,
 } from "./config.js";
-import { renderMarkdown } from "./markdown.js";
+import { renderMarkdown, updateChecklistItem } from "./markdown.js";
 import { buildShareUrl, copyToClipboard } from "./share.js";
 import { formatDate, showLoadingSkeletons, showToast } from "./ui.js";
 
@@ -18,6 +18,7 @@ const contentInput = document.querySelector("#note-content");
 const contentPreview = document.querySelector("#note-content-preview");
 const writeModeButton = document.querySelector("#content-write-mode");
 const previewModeButton = document.querySelector("#content-preview-mode");
+const insertChecklistButton = document.querySelector("#insert-checklist-item");
 const imageInput = document.querySelector("#note-image");
 const existingImageRow = document.querySelector("#existing-image-row");
 const existingImageName = document.querySelector("#existing-image-name");
@@ -64,7 +65,17 @@ function setContentMode(mode) {
   if (isPreviewingContent) {
     contentPreview.replaceChildren();
     if (contentInput.value.trim()) {
-      contentPreview.append(renderMarkdown(contentInput.value));
+      contentPreview.append(
+        renderMarkdown(contentInput.value, {
+          onChecklistChange: (lineIndex, checked) => {
+            const content = updateChecklistItem(contentInput.value, lineIndex, checked);
+            if (content === null) return false;
+            contentInput.value = content;
+            setContentMode("preview");
+            return true;
+          },
+        }),
+      );
     } else {
       const emptyMessage = document.createElement("p");
       emptyMessage.className = "markdown-empty";
@@ -72,6 +83,54 @@ function setContentMode(mode) {
       contentPreview.append(emptyMessage);
     }
   }
+}
+
+function addChecklistItem() {
+  setContentMode("write");
+
+  const value = contentInput.value;
+  const start = contentInput.selectionStart;
+  const end = contentInput.selectionEnd;
+  const before = start > 0 && value[start - 1] !== "\n" ? "\n" : "";
+  const after = end < value.length && value[end] !== "\n" ? "\n" : "";
+  const marker = "- [ ] ";
+  const insertion = `${before}${marker}${after}`;
+  const nextValue = value.slice(0, start) + insertion + value.slice(end);
+  const cursor = start + before.length + marker.length;
+
+  contentInput.value = nextValue;
+  contentInput.focus();
+  contentInput.setSelectionRange(cursor, cursor);
+  contentInput.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function continueChecklistOnEnter(event) {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  if (contentInput.selectionStart !== contentInput.selectionEnd) return;
+
+  const value = contentInput.value;
+  const cursor = contentInput.selectionStart;
+  const lineStart = value.lastIndexOf("\n", cursor - 1) + 1;
+  const newlineIndex = value.indexOf("\n", cursor);
+  const lineEnd = newlineIndex === -1 ? value.length : newlineIndex;
+  const line = value.slice(lineStart, lineEnd);
+  const task = /^(\s*[-*+]\s+\[)[ xX](\]\s*)(.*)$/.exec(line);
+  if (!task) return;
+
+  event.preventDefault();
+
+  if (!task[3].trim() && cursor === lineEnd) {
+    contentInput.value = value.slice(0, lineStart) + value.slice(lineEnd);
+    contentInput.setSelectionRange(lineStart, lineStart);
+  } else {
+    const marker = `${task[1]} ${task[2]}`;
+    contentInput.value =
+      value.slice(0, cursor) + "\n" + marker + value.slice(cursor);
+    const nextCursor = cursor + 1 + marker.length;
+    contentInput.setSelectionRange(nextCursor, nextCursor);
+  }
+
+  contentInput.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 // --- Form Mode Helpers ---
@@ -104,6 +163,7 @@ function startEditingNote(note) {
     existingImageRow.hidden = true;
   }
 
+  setContentMode("write");
   composerHeading.textContent = "Edit note";
   submitButton.textContent = "Save changes";
   cancelEditButton.hidden = false;
@@ -275,7 +335,18 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
 
     const content = document.createElement("div");
     content.className = "markdown-content";
-    content.append(renderMarkdown(note.Content));
+    const isEditingThisNote = editingNoteId === note.id;
+    content.append(
+      renderMarkdown(note.Content, {
+        onChecklistChange:
+          isTrashView || isEditingThisNote
+            ? null
+            : (lineIndex, checked) => saveChecklistItem(note, lineIndex, checked),
+        checklistDisabledLabel: isEditingThisNote
+          ? "Save or cancel editing before changing checklist items."
+          : undefined,
+      }),
+    );
     detailsInner.append(content);
 
     if (note.image_path && imageUrls[note.image_path]) {
@@ -423,6 +494,40 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
   statusMessage.textContent = `Showing ${notes.length} of ${totalCount} note(s).`;
 }
 
+async function saveChecklistItem(note, lineIndex, checked) {
+  if (!currentSession) return false;
+
+  const content = updateChecklistItem(note.Content, lineIndex, checked);
+  if (content === null) {
+    statusMessage.textContent = "This checklist item could not be updated.";
+    showToast(statusMessage.textContent, "error");
+    return false;
+  }
+
+  try {
+    const { data, error } = await supabaseClient
+      .from(NOTES_TABLE)
+      .update({ Content: content })
+      .eq("id", note.id)
+      .eq("user_id", currentSession.user.id)
+      .select("id");
+
+    if (error) throw error;
+    if (!data || data.length === 0) {
+      throw new Error("Checklist item could not be saved.");
+    }
+
+    await loadNotes();
+    statusMessage.textContent = "Checklist updated.";
+    showToast("Checklist updated.", "success");
+    return true;
+  } catch (error) {
+    statusMessage.textContent = error.message;
+    showToast(error.message, "error");
+    return false;
+  }
+}
+
 export async function loadNotes() {
   if (!currentSession) return;
 
@@ -526,6 +631,8 @@ export function clearNotesState() {
 export function initNotes() {
   writeModeButton.addEventListener("click", () => setContentMode("write"));
   previewModeButton.addEventListener("click", () => setContentMode("preview"));
+  insertChecklistButton.addEventListener("click", addChecklistItem);
+  contentInput.addEventListener("keydown", continueChecklistOnEnter);
 
   removeImageButton.addEventListener("click", function () {
     removeExistingImage = true;

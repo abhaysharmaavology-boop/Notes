@@ -671,6 +671,7 @@ textarea {
 
 .markdown-editor-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -678,6 +679,14 @@ textarea {
 
 .markdown-editor-heading label {
   margin-block-start: 0;
+}
+
+.markdown-editor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
 }
 
 .markdown-mode-toggle {
@@ -707,6 +716,26 @@ textarea {
 }
 
 .markdown-mode-button:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 2px;
+}
+
+.markdown-insert-button {
+  padding: 6px 9px;
+  border: 1px solid var(--accent-button-border);
+  border-radius: 8px;
+  background: var(--accent-button-hover);
+  color: var(--accent-button-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.markdown-insert-button:hover {
+  border-color: var(--accent-focus);
+}
+
+.markdown-insert-button:focus-visible {
   outline: 2px solid var(--accent-ring);
   outline-offset: 2px;
 }
@@ -1641,6 +1670,32 @@ textarea {
 .markdown-content ul,
 .markdown-content ol {
   padding-inline-start: 1.5em;
+}
+
+.markdown-content .markdown-task-item {
+  list-style: none;
+  margin-inline-start: -1.5em;
+}
+
+.markdown-task-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+}
+
+.markdown-task-label input[type="checkbox"] {
+  flex: 0 0 16px;
+  width: 16px;
+  min-height: 16px;
+  height: 16px;
+  margin-block-start: 4px;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: inherit;
 }
 
 .markdown-content a {

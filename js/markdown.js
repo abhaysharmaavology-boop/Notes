@@ -50,9 +50,24 @@ function appendInline(parent, text) {
   parent.append(document.createTextNode(text.slice(position)));
 }
 
-export function renderMarkdown(markdown) {
+export function updateChecklistItem(markdown, lineIndex, checked) {
+  const lines = String(markdown ?? "").replace(/\r\n?/g, "\n").split("\n");
+  const taskLine = /^(\s*(?:[-*+]|\d+[.)])\s+\[)[ xX](\]\s+.*)$/;
+
+  if (!Number.isInteger(lineIndex) || !taskLine.test(lines[lineIndex] || "")) {
+    return null;
+  }
+
+  lines[lineIndex] = lines[lineIndex].replace(taskLine, `$1${checked ? "x" : " "}$2`);
+  return lines.join("\n");
+}
+
+export function renderMarkdown(markdown, options = {}) {
   const fragment = document.createDocumentFragment();
   const lines = String(markdown ?? "").replace(/\r\n?/g, "\n").split("\n");
+  const onChecklistChange = options.onChecklistChange;
+  const checklistDisabledLabel =
+    options.checklistDisabledLabel || "Checklist items are read-only.";
   let paragraph = [];
   let list = null;
   let codeLines = null;
@@ -78,7 +93,7 @@ export function renderMarkdown(markdown) {
     codeLines = null;
   }
 
-  for (const line of lines) {
+  for (const [lineIndex, line] of lines.entries()) {
     if (codeLines !== null) {
       if (/^\s*```/.test(line)) {
         appendCodeBlock();
@@ -117,7 +132,39 @@ export function renderMarkdown(markdown) {
         fragment.append(list);
       }
       const item = document.createElement("li");
-      appendInline(item, listItem[3]);
+      const task = /^\[([ xX])\]\s+(.+)$/.exec(listItem[3]);
+      if (task) {
+        item.className = "markdown-task-item";
+        const label = document.createElement("label");
+        label.className = "markdown-task-label";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = task[1].toLowerCase() === "x";
+        checkbox.disabled = typeof onChecklistChange !== "function";
+        if (checkbox.disabled) checkbox.title = checklistDisabledLabel;
+        if (onChecklistChange) {
+          checkbox.addEventListener("change", async function () {
+            const checked = checkbox.checked;
+            checkbox.disabled = true;
+            try {
+              const saved = await onChecklistChange(lineIndex, checked);
+              if (!saved) checkbox.checked = !checked;
+            } catch (error) {
+              checkbox.checked = !checked;
+              throw error;
+            } finally {
+              checkbox.disabled = false;
+            }
+          });
+        }
+
+        const text = document.createElement("span");
+        appendInline(text, task[2]);
+        label.append(checkbox, text);
+        item.append(label);
+      } else {
+        appendInline(item, listItem[3]);
+      }
       list.append(item);
       continue;
     }
