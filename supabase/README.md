@@ -57,3 +57,18 @@ and are retried on the next scheduled run.
 The scheduled request only sends the publishable key and the dedicated cleanup
 secret. The Edge Function checks the cleanup secret and uses the service-role key
 only on the server to delete expired notes and their Storage images.
+
+## Google sign-in
+
+1. In Google Cloud Console, create an OAuth 2.0 Client ID for a Web application.
+2. In Supabase, open **Authentication → Providers → Google**, enable Google, and
+   enter the Google Client ID and Client Secret.
+3. Add the Supabase callback URL shown on that provider page to the Google OAuth
+   client's **Authorized redirect URIs**. It normally has this form:
+   `https://<project-ref>.supabase.co/auth/v1/callback`.
+4. In **Authentication → URL Configuration**, set the app's production URL as the
+   Site URL and add each allowed app origin to Redirect URLs. For local testing,
+   add `http://localhost:8000`.
+
+The client uses the current page origin as the OAuth redirect target. Never put
+the Google Client Secret in the app or repository.

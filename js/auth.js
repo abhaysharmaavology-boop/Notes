@@ -20,6 +20,8 @@ const togglePasswordButton = document.querySelector("#toggle-password");
 const forgotPasswordLink = document.querySelector("#forgot-password-link");
 const backToLoginButton = document.querySelector("#back-to-login");
 const authSubmitButton = document.querySelector("#auth-submit");
+const googleSignInButton = document.querySelector("#google-signin-button");
+const googleSignInDivider = document.querySelector("#google-signin-divider");
 const authStatus = document.querySelector("#auth-status");
 const recoveryPanel = document.querySelector("#recovery-panel");
 const recoveryForm = document.querySelector("#recovery-form");
@@ -35,7 +37,13 @@ let currentSession = null;
 let activeUserId = null;
 
 function getUserLabel(user) {
-  return user?.user_metadata?.display_name || user?.email || "";
+  return (
+    user?.user_metadata?.display_name ||
+    user?.user_metadata?.full_name ||
+    user?.user_metadata?.name ||
+    user?.email ||
+    ""
+  );
 }
 
 function setAuthMode(mode) {
@@ -52,6 +60,8 @@ function setAuthMode(mode) {
   authPasswordInput.required = !isForgot;
   forgotPasswordLink.hidden = !isLogin;
   backToLoginButton.hidden = !isForgot;
+  googleSignInButton.hidden = isForgot;
+  googleSignInDivider.hidden = isForgot;
 
   if (isLogin) {
     authHeading.textContent = "Welcome back";
@@ -121,6 +131,22 @@ export function initAuth({ onSignIn, onSignOut }) {
   signupTab.addEventListener("click", () => setAuthMode("signup"));
   forgotPasswordLink.addEventListener("click", () => setAuthMode("forgot"));
   backToLoginButton.addEventListener("click", () => setAuthMode("login"));
+
+  googleSignInButton.addEventListener("click", async function () {
+    googleSignInButton.disabled = true;
+    authStatus.textContent = "Redirecting to Google...";
+
+    try {
+      const { error } = await supabaseClient.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: window.location.origin },
+      });
+      if (error) throw error;
+    } catch (error) {
+      authStatus.textContent = error.message;
+      googleSignInButton.disabled = false;
+    }
+  });
 
   authForm.addEventListener("submit", async function (event) {
     event.preventDefault();
