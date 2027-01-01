@@ -35,6 +35,11 @@ const filterButtons = document.querySelectorAll(".filter-pill");
 const notesCountBadge = document.querySelector("#notes-count");
 const notesList = document.querySelector("#notes-list");
 const statusMessage = document.querySelector("#status");
+const trashActions = document.querySelector("#trash-actions");
+const emptyTrashButton = document.querySelector("#empty-trash-button");
+const emptyTrashConfirm = document.querySelector("#empty-trash-confirm");
+const cancelEmptyTrashButton = document.querySelector("#cancel-empty-trash");
+const confirmEmptyTrashButton = document.querySelector("#confirm-empty-trash");
 
 const paginationControls = document.querySelector("#pagination-controls");
 const previousButton = document.querySelector("#previous-page");
@@ -223,6 +228,37 @@ async function deleteStorageImage(path) {
   }
 }
 
+async function fetchAllTrashedNotes(userId) {
+  const pageSize = 500;
+  const notes = [];
+
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabaseClient
+      .from(NOTES_TABLE)
+      .select("id,image_path")
+      .eq("user_id", userId)
+      .not("deleted_at", "is", null)
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) throw error;
+
+    const page = data || [];
+    notes.push(...page);
+    if (page.length < pageSize) return notes;
+  }
+}
+
+async function deleteStorageImages(paths) {
+  const batchSize = 100;
+
+  for (let index = 0; index < paths.length; index += batchSize) {
+    const batch = paths.slice(index, index + batchSize);
+    const { error } = await supabaseClient.storage.from(STORAGE_BUCKET).remove(batch);
+    if (error) throw error;
+  }
+}
+
 // --- Export Helpers ---
 function triggerDownload(content, filename, mimeType) {
   const blob = new Blob([content], { type: mimeType });
@@ -288,6 +324,82 @@ function updatePagination(totalPages) {
   pageIndicator.textContent = `Page ${currentPage + 1} of ${totalPages}`;
   previousButton.disabled = currentPage === 0;
   nextButton.disabled = currentPage >= totalPages - 1;
+}
+
+function updateTrashActions(isTrashView) {
+  trashActions.hidden = !isTrashView;
+  if (!isTrashView) {
+    emptyTrashConfirm.hidden = true;
+    emptyTrashButton.hidden = false;
+  }
+}
+
+async function emptyTrash() {
+  if (!currentSession || selectedCategory !== "Trash") return;
+
+  const userId = currentSession.user.id;
+  let notes = [];
+  let imageRemovalStarted = false;
+  let imageRemovalCompleted = false;
+  let deletedCount = 0;
+  confirmEmptyTrashButton.disabled = true;
+  cancelEmptyTrashButton.disabled = true;
+  statusMessage.textContent = "Deleting trashed notes and images...";
+
+  try {
+    notes = await fetchAllTrashedNotes(userId);
+    if (notes.length === 0) {
+      await loadNotes();
+      showToast("Trash is already empty.", "info");
+      return;
+    }
+
+    const imagePaths = [...new Set(notes.map((note) => note.image_path).filter(Boolean))];
+    if (imagePaths.length > 0) {
+      imageRemovalStarted = true;
+      await deleteStorageImages(imagePaths);
+      imageRemovalCompleted = true;
+    }
+
+    const batchSize = 200;
+    const noteIds = notes.map((note) => note.id);
+    for (let index = 0; index < noteIds.length; index += batchSize) {
+      const batch = noteIds.slice(index, index + batchSize);
+      const { data, error } = await supabaseClient
+        .from(NOTES_TABLE)
+        .delete()
+        .eq("user_id", userId)
+        .not("deleted_at", "is", null)
+        .in("id", batch)
+        .select("id");
+
+      if (error) throw error;
+      deletedCount += data?.length || 0;
+      if (!data || data.length !== batch.length) {
+        throw new Error("Some trashed notes changed before they could be deleted.");
+      }
+    }
+
+    await loadNotes();
+    showToast(`Permanently deleted ${deletedCount} note(s) and their images.`, "success");
+  } catch (error) {
+    await loadNotes();
+    let message = error.message;
+    if (imageRemovalStarted && !imageRemovalCompleted) {
+      message = `Could not remove all stored images; some may already be deleted. Notes were not deleted. ${message}`;
+    } else if (imageRemovalCompleted && deletedCount < notes.length) {
+      message = `Images were deleted, but only ${deletedCount} of ${notes.length} note(s) were deleted. ${message}`;
+    } else if (deletedCount > 0 && deletedCount < notes.length) {
+      message = `Only ${deletedCount} of ${notes.length} note(s) were deleted. ${message}`;
+    }
+    statusMessage.textContent = message;
+    showToast(message, "error");
+  } finally {
+    emptyTrashConfirm.hidden = true;
+    emptyTrashButton.hidden = false;
+    confirmEmptyTrashButton.disabled = false;
+    cancelEmptyTrashButton.disabled = false;
+  }
 }
 
 function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
@@ -598,6 +710,7 @@ export async function loadNotes() {
     notesCountBadge.textContent = isTrashView
       ? `${totalCount} in trash`
       : `${totalCount} ${totalCount === 1 ? "note" : "notes"}`;
+    updateTrashActions(isTrashView);
     showNotes(notes, totalCount, search, imageUrls, isTrashView);
     updatePagination(totalPages);
   } catch (error) {
@@ -621,6 +734,7 @@ export function clearNotesState() {
   stopRealtime();
   loadedNotes = [];
   notesList.innerHTML = "";
+  updateTrashActions(false);
   searchInput.value = "";
   clearSearchButton.hidden = true;
   resetFormMode();
@@ -633,6 +747,17 @@ export function initNotes() {
   previewModeButton.addEventListener("click", () => setContentMode("preview"));
   insertChecklistButton.addEventListener("click", addChecklistItem);
   contentInput.addEventListener("keydown", continueChecklistOnEnter);
+  emptyTrashButton.addEventListener("click", function () {
+    emptyTrashButton.hidden = true;
+    emptyTrashConfirm.hidden = false;
+    confirmEmptyTrashButton.focus();
+  });
+  cancelEmptyTrashButton.addEventListener("click", function () {
+    emptyTrashConfirm.hidden = true;
+    emptyTrashButton.hidden = false;
+    emptyTrashButton.focus();
+  });
+  confirmEmptyTrashButton.addEventListener("click", emptyTrash);
 
   removeImageButton.addEventListener("click", function () {
     removeExistingImage = true;
@@ -1034,6 +1159,9 @@ export function initNotes() {
     button.addEventListener("click", function () {
       selectedCategory = button.dataset.category;
       currentPage = 0;
+      trashActions.hidden = true;
+      emptyTrashConfirm.hidden = true;
+      emptyTrashButton.hidden = false;
 
       for (const pill of filterButtons) {
         pill.setAttribute("aria-pressed", String(pill === button));

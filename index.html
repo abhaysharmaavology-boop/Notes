@@ -419,6 +419,24 @@
                 Trash
               </button>
             </div>
+            <div id="trash-actions" class="trash-actions" hidden>
+              <button id="empty-trash-button" class="delete-button" type="button">
+                Empty Trash
+              </button>
+              <div id="empty-trash-confirm" class="inline-confirm" hidden>
+                <span id="empty-trash-confirm-text">
+                  Permanently delete all trashed notes and their stored images? This cannot be undone.
+                </span>
+                <div class="inline-confirm-actions">
+                  <button id="cancel-empty-trash" class="card-button" type="button">
+                    Cancel
+                  </button>
+                  <button id="confirm-empty-trash" class="delete-button" type="button">
+                    Delete forever
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
           <ul id="notes-list"></ul>
           <nav

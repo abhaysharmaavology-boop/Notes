@@ -946,6 +946,18 @@ textarea {
   gap: 8px;
 }
 
+.trash-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: 10px;
+}
+
+#trash-actions[hidden],
+#empty-trash-button[hidden],
+#empty-trash-confirm[hidden] {
+  display: none;
+}
+
 .filter-pill {
   display: inline-flex;
   align-items: center;
