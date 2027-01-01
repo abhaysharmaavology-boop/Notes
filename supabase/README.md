@@ -1,3 +1,15 @@
+# Offline quick capture
+
+Quick captures are stored in the browser's IndexedDB, scoped to the signed-in
+user, and uploaded to the `Inbox` category when the app is online. Apply
+`migrations/20270101170000_add_offline_capture_id.sql` before deploying the
+frontend. The nullable capture ID and unique index make retries safe if a
+network response is lost after Supabase has already accepted the note.
+
+Pending captures remain on that browser until they sync or the user discards
+them. They are not encrypted by the app; do not use offline capture on a device
+that other people can access.
+
 # Scheduled trash cleanup
 
 The `auto-empty-expired-trash` Edge Function removes note rows whose `deleted_at`

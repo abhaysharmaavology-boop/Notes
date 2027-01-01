@@ -265,6 +265,7 @@
             <label for="note-category">Category</label>
             <select id="note-category" name="category">
               <option value="Personal">Personal</option>
+              <option value="Inbox">Inbox</option>
               <option value="Work">Work</option>
               <option value="Ideas">Ideas</option>
             </select>
@@ -356,6 +357,38 @@
               <span id="notes-count" class="notes-label">Personal library</span>
             </div>
           </div>
+          <section class="quick-capture-panel" aria-labelledby="quick-capture-heading">
+            <div class="quick-capture-heading">
+              <div>
+                <p class="eyebrow">Capture now, organize later</p>
+                <h3 id="quick-capture-heading">Quick capture</h3>
+              </div>
+              <p class="quick-capture-hint">
+                Saved in this browser first; it syncs to your Inbox when you’re online.
+              </p>
+            </div>
+            <form id="quick-capture-form" class="quick-capture-form">
+              <label for="quick-capture-input">A thought to remember</label>
+              <div class="quick-capture-input-row">
+                <input
+                  id="quick-capture-input"
+                  type="text"
+                  maxlength="10000"
+                  placeholder="Capture a thought..."
+                  autocomplete="off"
+                  required
+                />
+                <button id="quick-capture-submit" class="submit-button" type="submit">
+                  Save to Inbox
+                </button>
+              </div>
+            </form>
+            <p id="quick-capture-status" class="quick-capture-status" role="status" aria-live="polite"></p>
+            <div id="quick-capture-pending-container" class="quick-capture-pending-container" hidden>
+              <h4>Waiting to sync</h4>
+              <ul id="quick-capture-pending" class="quick-capture-pending"></ul>
+            </div>
+          </section>
           <div class="notes-toolbar">
             <div class="search-sort-row">
               <label class="search-control" for="note-search">
@@ -393,6 +426,16 @@
             <div class="filter-pills" role="group" aria-label="Filter by category">
               <button class="filter-pill" type="button" data-category="All" aria-pressed="true">
                 All
+              </button>
+              <button
+                class="filter-pill"
+                type="button"
+                data-category="Inbox"
+                aria-pressed="false"
+                style="--dot-color: var(--accent)"
+              >
+                <span class="filter-dot" aria-hidden="true"></span>
+                Inbox
               </button>
               <button
                 class="filter-pill"

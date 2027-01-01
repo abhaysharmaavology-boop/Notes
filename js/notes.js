@@ -6,6 +6,11 @@ import {
   supabaseClient,
 } from "./config.js";
 import { renderMarkdown, updateChecklistItem } from "./markdown.js";
+import {
+  deleteOfflineCapture,
+  listOfflineCaptures,
+  saveOfflineCapture,
+} from "./offline-captures.js";
 import { buildShareUrl, copyToClipboard } from "./share.js";
 import { formatDate, showLoadingSkeletons, showToast } from "./ui.js";
 
@@ -35,6 +40,12 @@ const filterButtons = document.querySelectorAll(".filter-pill");
 const notesCountBadge = document.querySelector("#notes-count");
 const notesList = document.querySelector("#notes-list");
 const statusMessage = document.querySelector("#status");
+const quickCaptureForm = document.querySelector("#quick-capture-form");
+const quickCaptureInput = document.querySelector("#quick-capture-input");
+const quickCaptureSubmitButton = document.querySelector("#quick-capture-submit");
+const quickCaptureStatus = document.querySelector("#quick-capture-status");
+const quickCapturePendingContainer = document.querySelector("#quick-capture-pending-container");
+const quickCapturePendingList = document.querySelector("#quick-capture-pending");
 const trashActions = document.querySelector("#trash-actions");
 const emptyTrashButton = document.querySelector("#empty-trash-button");
 const emptyTrashConfirm = document.querySelector("#empty-trash-confirm");
@@ -48,7 +59,7 @@ const pageIndicator = document.querySelector("#page-indicator");
 
 let currentSession = null;
 let currentPage = 0;
-let selectedCategory = "All"; // "All", "Personal", "Work", "Ideas", or "Trash"
+let selectedCategory = "All"; // "All", "Inbox", a note category, or "Trash"
 let selectedSort = "newest"; // "newest", "oldest", "updated", or "title"
 let editingNoteId = null;
 let editingImagePath = null;
@@ -58,6 +69,8 @@ let searchTimer = null;
 let notesChannel = null;
 let hasLoadedOnce = false;
 let isPreviewingContent = false;
+let pendingQuickCaptures = [];
+let quickCaptureSyncPromise = null;
 
 function setContentMode(mode) {
   isPreviewingContent = mode === "preview";
@@ -274,6 +287,127 @@ async function deleteStorageImages(paths) {
     const batch = paths.slice(index, index + batchSize);
     const { error } = await supabaseClient.storage.from(STORAGE_BUCKET).remove(batch);
     if (error) throw error;
+  }
+}
+
+function renderPendingQuickCaptures() {
+  quickCapturePendingList.replaceChildren();
+  quickCapturePendingContainer.hidden = pendingQuickCaptures.length === 0;
+
+  for (const capture of pendingQuickCaptures) {
+    const item = document.createElement("li");
+    item.className = "quick-capture-pending-item";
+
+    const text = document.createElement("p");
+    text.className = "quick-capture-pending-text";
+    text.textContent = capture.text;
+
+    const meta = document.createElement("div");
+    meta.className = "quick-capture-pending-meta";
+    const savedStatus = document.createElement("span");
+    savedStatus.textContent = navigator.onLine ? "Saved on this device" : "Offline";
+
+    const discardButton = document.createElement("button");
+    discardButton.className = "card-button quick-capture-discard";
+    discardButton.type = "button";
+    discardButton.textContent = "Discard";
+    discardButton.dataset.captureId = capture.id;
+    discardButton.disabled = quickCaptureSyncPromise !== null;
+
+    meta.append(savedStatus, discardButton);
+    item.append(text, meta);
+    quickCapturePendingList.append(item);
+  }
+}
+
+async function refreshPendingQuickCaptures() {
+  const userId = currentSession?.user.id;
+  if (!userId) {
+    pendingQuickCaptures = [];
+    renderPendingQuickCaptures();
+    return;
+  }
+
+  const captures = await listOfflineCaptures(userId);
+  if (currentSession?.user.id !== userId) return;
+
+  pendingQuickCaptures = captures;
+  renderPendingQuickCaptures();
+}
+
+async function syncPendingQuickCaptures() {
+  const userId = currentSession?.user.id;
+  if (!userId || !navigator.onLine) return;
+  if (quickCaptureSyncPromise) return quickCaptureSyncPromise;
+
+  const syncRun = (async function () {
+    let syncedCount = 0;
+
+    try {
+      const captures = await listOfflineCaptures(userId);
+      if (currentSession?.user.id !== userId) return;
+
+      pendingQuickCaptures = captures;
+      renderPendingQuickCaptures();
+
+      for (const capture of captures) {
+        if (currentSession?.user.id !== userId) return;
+
+        const { error } = await supabaseClient.from(NOTES_TABLE).upsert(
+          {
+            user_id: userId,
+            offline_capture_id: capture.id,
+            Title: capture.text.slice(0, 200),
+            Content: capture.text,
+            category: "Inbox",
+            pinned: false,
+            is_public: false,
+            image_path: null,
+          },
+          {
+            onConflict: "user_id,offline_capture_id",
+            ignoreDuplicates: true,
+          },
+        );
+
+        if (error) throw error;
+
+        await deleteOfflineCapture(userId, capture.id);
+        syncedCount += 1;
+        pendingQuickCaptures = pendingQuickCaptures.filter(
+          (pendingCapture) => pendingCapture.id !== capture.id,
+        );
+        renderPendingQuickCaptures();
+      }
+
+      if (currentSession?.user.id !== userId) return;
+      if (syncedCount > 0) {
+        quickCaptureStatus.textContent = `Synced ${syncedCount} capture(s) to your Inbox.`;
+        if (selectedCategory === "Inbox") currentPage = 0;
+        await loadNotes();
+      }
+    } catch (error) {
+      if (currentSession?.user.id === userId) {
+        quickCaptureStatus.textContent =
+          `Saved on this device, but sync failed: ${error.message}`;
+      }
+    }
+  })();
+
+  quickCaptureSyncPromise = syncRun;
+  try {
+    await syncRun;
+  } finally {
+    if (quickCaptureSyncPromise === syncRun) {
+      quickCaptureSyncPromise = null;
+    }
+
+    const nextUserId = currentSession?.user.id;
+    if (nextUserId && nextUserId !== userId && navigator.onLine) {
+      setTimeout(() => {
+        void syncPendingQuickCaptures();
+      }, 0);
+    }
   }
 }
 
@@ -817,6 +951,14 @@ export function activateNotesForSession(session) {
   currentPage = 0;
   loadNotes();
   startRealtime();
+  refreshPendingQuickCaptures()
+    .then(syncPendingQuickCaptures)
+    .catch((error) => {
+      if (currentSession?.user.id === session.user.id) {
+        quickCaptureStatus.textContent =
+          `Offline capture storage is unavailable: ${error.message}`;
+      }
+    });
 }
 
 export function clearNotesState() {
@@ -828,12 +970,98 @@ export function clearNotesState() {
   updateTrashActions(false);
   searchInput.value = "";
   clearSearchButton.hidden = true;
+  quickCaptureInput.value = "";
+  quickCaptureStatus.textContent = "";
+  pendingQuickCaptures = [];
+  renderPendingQuickCaptures();
   resetFormMode();
   statusMessage.textContent = "";
 }
 
 // --- Event Wiring ---
 export function initNotes() {
+  quickCaptureForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    const userId = currentSession?.user.id;
+    const text = quickCaptureInput.value.trim();
+
+    if (!userId) {
+      quickCaptureStatus.textContent = "Sign in before saving a quick capture.";
+      return;
+    }
+    if (!text) {
+      quickCaptureStatus.textContent = "Enter a thought before saving.";
+      quickCaptureInput.focus();
+      return;
+    }
+
+    quickCaptureSubmitButton.disabled = true;
+    quickCaptureStatus.textContent = "Saving on this device...";
+
+    try {
+      await saveOfflineCapture(userId, text);
+      quickCaptureInput.value = "";
+      quickCaptureStatus.textContent = navigator.onLine
+        ? "Saved on this device. Syncing to your Inbox..."
+        : "Saved on this device. It will sync when you’re online.";
+
+      try {
+        await refreshPendingQuickCaptures();
+      } catch (error) {
+        quickCaptureStatus.textContent =
+          `Capture saved on this device, but the queue could not be refreshed: ${error.message}`;
+        return;
+      }
+
+      if (navigator.onLine) {
+        await syncPendingQuickCaptures();
+      }
+    } catch (error) {
+      quickCaptureStatus.textContent = `Could not save this capture: ${error.message}`;
+    } finally {
+      quickCaptureSubmitButton.disabled = false;
+    }
+  });
+
+  quickCapturePendingList.addEventListener("click", async function (event) {
+    const button = event.target.closest(".quick-capture-discard");
+    const userId = currentSession?.user.id;
+    if (!button || !userId || quickCaptureSyncPromise) return;
+
+    button.disabled = true;
+    try {
+      await deleteOfflineCapture(userId, button.dataset.captureId);
+      if (currentSession?.user.id !== userId) return;
+
+      pendingQuickCaptures = pendingQuickCaptures.filter(
+        (capture) => capture.id !== button.dataset.captureId,
+      );
+      renderPendingQuickCaptures();
+      quickCaptureStatus.textContent = "Offline capture discarded.";
+    } catch (error) {
+      if (currentSession?.user.id === userId) {
+        quickCaptureStatus.textContent = `Could not discard this capture: ${error.message}`;
+      }
+      button.disabled = false;
+    }
+  });
+
+  window.addEventListener("online", function () {
+    if (pendingQuickCaptures.length > 0) {
+      quickCaptureStatus.textContent = "Connection restored. Syncing your Inbox...";
+    }
+    renderPendingQuickCaptures();
+    void syncPendingQuickCaptures();
+  });
+
+  window.addEventListener("offline", function () {
+    renderPendingQuickCaptures();
+    if (pendingQuickCaptures.length > 0) {
+      quickCaptureStatus.textContent =
+        "You’re offline. Captures are saved on this device and will sync later.";
+    }
+  });
+
   writeModeButton.addEventListener("click", () => setContentMode("write"));
   previewModeButton.addEventListener("click", () => setContentMode("preview"));
   insertChecklistButton.addEventListener("click", addChecklistItem);

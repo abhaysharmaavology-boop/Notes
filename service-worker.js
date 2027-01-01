@@ -8,9 +8,11 @@ const APP_SHELL = [
   "./icons/icon-512.png",
   "./js/main.js",
   "./js/config.js",
+  "./js/offline-captures.js",
   "./js/ui.js",
   "./js/auth.js",
   "./js/notes.js",
+  "./js/offline-captures.js",
   "./js/markdown.js",
   "./js/share.js",
 ];

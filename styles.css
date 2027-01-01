@@ -923,6 +923,126 @@ textarea {
   white-space: nowrap;
 }
 
+.quick-capture-panel {
+  margin-block-end: 18px;
+  padding: 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--surface-soft);
+}
+
+.quick-capture-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-block-end: 12px;
+
+  & .eyebrow {
+    margin-block-end: 5px;
+  }
+
+  & h3 {
+    margin: 0;
+    color: var(--text-card-title);
+    font-size: 15px;
+    font-weight: 650;
+  }
+}
+
+.quick-capture-hint {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: end;
+}
+
+.quick-capture-form {
+  display: grid;
+  gap: 8px;
+
+  & label {
+    margin: 0;
+  }
+}
+
+.quick-capture-input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+
+  & .submit-button {
+    flex: 0 0 auto;
+    padding-inline: 16px;
+    white-space: nowrap;
+  }
+}
+
+.quick-capture-status {
+  min-height: 18px;
+  margin: 9px 0 0;
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.quick-capture-pending-container {
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border-subtle);
+
+  &[hidden] {
+    display: none;
+  }
+
+  & h4 {
+    margin: 0 0 8px;
+    color: var(--text-label);
+    font-size: 12px;
+    font-weight: 650;
+  }
+}
+
+.quick-capture-pending {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quick-capture-pending-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.quick-capture-pending-text {
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.quick-capture-pending-meta {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-subtle);
+  font-size: 11px;
+}
+
 .notes-toolbar {
   display: grid;
   gap: 12px;
@@ -1618,6 +1738,18 @@ textarea {
 }
 
 @media (width <= 540px) {
+  .quick-capture-heading {
+    flex-direction: column;
+  }
+
+  .quick-capture-hint {
+    text-align: start;
+  }
+
+  .quick-capture-input-row {
+    grid-template-columns: 1fr;
+  }
+
   .search-sort-row {
     grid-template-columns: 1fr;
   }
