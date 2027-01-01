@@ -352,6 +352,49 @@ function updateTrashActions(isTrashView) {
   }
 }
 
+function highlightSearchMatches(root, search) {
+  const query = String(search || "").trim();
+  if (!query) return;
+
+  let pattern;
+  try {
+    pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  } catch {
+    return;
+  }
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const textNodes = [];
+
+  while (walker.nextNode()) {
+    if (walker.currentNode.parentElement?.closest("mark,script,style")) continue;
+    textNodes.push(walker.currentNode);
+  }
+
+  for (const textNode of textNodes) {
+    const text = textNode.textContent || "";
+    pattern.lastIndex = 0;
+    if (!pattern.test(text)) continue;
+
+    pattern.lastIndex = 0;
+    const fragment = document.createDocumentFragment();
+    let position = 0;
+    let match;
+
+    while ((match = pattern.exec(text)) !== null) {
+      fragment.append(document.createTextNode(text.slice(position, match.index)));
+      const mark = document.createElement("mark");
+      mark.className = "search-highlight";
+      mark.textContent = match[0];
+      fragment.append(mark);
+      position = pattern.lastIndex;
+    }
+
+    fragment.append(document.createTextNode(text.slice(position)));
+    textNode.replaceWith(fragment);
+  }
+}
+
 async function emptyTrash() {
   if (!currentSession || selectedCategory !== "Trash") return;
 
@@ -456,6 +499,7 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
 
     const title = document.createElement("h3");
     title.textContent = note.Title;
+    highlightSearchMatches(title, search);
 
     const details = document.createElement("div");
     details.className = "note-details";
@@ -477,6 +521,7 @@ function showNotes(notes, totalCount, search, imageUrls, isTrashView) {
           : undefined,
       }),
     );
+    highlightSearchMatches(content, search);
     detailsInner.append(content);
 
     if (note.image_path && imageUrls[note.image_path]) {
