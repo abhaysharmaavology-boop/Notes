@@ -1,0 +1,2 @@
+[functions.auto-empty-expired-trash]
+verify_jwt = false
